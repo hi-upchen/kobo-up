@@ -20,6 +20,7 @@ import {
   defaultExportContent,
   exportContentOptions,
   NOTHING_OPEN_MESSAGE,
+  type ExportContentOptionState,
   type NotionExportContent,
 } from '@/utils/notionExportContent'
 
@@ -81,7 +82,7 @@ export function NotionPagePicker({
     onSelect(pageId, content)
   }
 
-  const handleOptionClick = (id: NotionExportContent, state: string) => {
+  const handleOptionClick = (id: NotionExportContent, state: ExportContentOptionState) => {
     // A Pro option opens the upgrade dialog. It is selected only once a key unlocks it.
     if (state === 'pro') {
       setWantedPro(id)

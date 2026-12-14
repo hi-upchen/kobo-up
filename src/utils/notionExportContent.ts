@@ -121,13 +121,6 @@ export function countLibraryNotes(notes: IBookHighlightNAnnotation[]): LibraryNo
   return { totalHighlights: notes.length - typed, totalNotes: typed, totalHandwriting: handwriting }
 }
 
-/** Reads text and handwriting counts back from the library list counts. Undefined when the book has no handwriting count. */
-function bookNoteCounts(book: IBook): { text: number; handwriting: number } | undefined {
-  if (book.totalHandwriting === undefined) return undefined
-  const text = (book.totalHighlights ?? 0) + (book.totalNotes ?? 0) - book.totalHandwriting
-  return { text, handwriting: book.totalHandwriting }
-}
-
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** Sub-labels for the options in the single-book dialog, with this book's counts. */
@@ -152,9 +145,10 @@ export function singleBookOptionDetails(chapters: IBookChapter[]): Record<Notion
 export function countBulkExport(books: IBook[], content: NotionExportContent): { exported: number; skipped: number } {
   let skipped = 0
   for (const book of books) {
-    const counts = bookNoteCounts(book)
-    if (content === 'all' || !counts) continue
-    if ((content === 'text' ? counts.text : counts.handwriting) === 0) skipped++
+    if (content === 'all' || book.totalHandwriting === undefined) continue
+    const handwriting = book.totalHandwriting
+    const text = (book.totalHighlights ?? 0) + (book.totalNotes ?? 0) - handwriting
+    if ((content === 'text' ? text : handwriting) === 0) skipped++
   }
   return { exported: books.length - skipped, skipped }
 }
