@@ -138,6 +138,8 @@ describe('NotionBulkExportModal content choice', () => {
     await click(pageButton())
 
     expect(exportedContent()).toEqual([{ content: 'text' }])
+    expect(document.body.textContent).toContain('1 of 1 book exported successfully.')
+    expect(document.body.textContent).toContain('Walden: Exported without handwriting. Handwriting needs Pro.')
   })
 
   it('keeps the Pro lock for a free user when a book has handwriting', async () => {
@@ -180,5 +182,23 @@ describe('NotionBulkExportModal content choice', () => {
     expect(document.body.textContent).toContain('The selected books have only handwritten notes. Exporting them needs Pro.')
     expect(document.body.textContent).toContain('No books can be exported yet.')
     expect(document.body.textContent).not.toContain('will be exported')
+  })
+
+  it('counts skipped and not exported books apart in the summary', async () => {
+    ;(useHasProLicense as jest.Mock).mockReturnValue(true)
+    ;(KoboService.loadBookChaptersWithNotes as jest.Mock).mockResolvedValue(chapters([note('t1', 'highlight')]))
+    ;(exportBookToNotion as jest.Mock)
+      .mockResolvedValueOnce({ success: false, error: 'This book has no handwritten notes to export.', errorCode: 'nothing_to_export' })
+      .mockResolvedValueOnce({ success: false, error: 'Notion connection expired', errorCode: 'reauth_required' })
+    const books = ['A', 'B', 'C'].map((title): IBook => ({ contentId: title, bookTitle: `Book ${title}` }))
+    await renderModal(books)
+
+    await click(pageButton())
+
+    expect(document.body.textContent).toContain(
+      '0 of 3 books exported successfully. 1 failed. 1 skipped with nothing to export. 1 not exported.'
+    )
+    expect(document.body.textContent).toContain('Book A: Skipped. This book has no handwritten notes to export.')
+    expect(document.body.textContent).not.toContain('Book C:')
   })
 })

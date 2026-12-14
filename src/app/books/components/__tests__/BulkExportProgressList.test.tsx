@@ -146,4 +146,21 @@ describe('BulkExportProgressList', () => {
 
     expect(container.querySelector('li')!.textContent).toContain('This book has no handwritten notes to export.')
   })
+
+  it('shows "Not exported" for a book the run never reached, and the note on a book sent without handwriting', () => {
+    const rows: BulkExportBookStatus[] = [
+      { contentId: 'g', bookTitle: 'Book G', state: 'not_exported' },
+      { contentId: 'h', bookTitle: 'Book H', state: 'success', note: 'Exported without handwriting. Handwriting needs Pro.' },
+      { contentId: 'i', bookTitle: 'Book I', state: 'skipped', error: 'This book has no text highlights to export.' },
+    ]
+    act(() => {
+      root.render(<BulkExportProgressList books={rows} settledCount={3} total={3} />)
+    })
+
+    const items = container.querySelectorAll('li')
+    expect(items[0].textContent).toContain('Not exported')
+    expect(items[1].textContent).toContain('Exported without handwriting. Handwriting needs Pro.')
+    expect(items[2].textContent).toContain('This book has no text highlights to export.')
+    expect(items[2].textContent).not.toContain('Not exported')
+  })
 })
