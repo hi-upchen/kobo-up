@@ -56,7 +56,7 @@ type Step =
   | { name: 'loading_pages' }
   | { name: 'picking_page'; pages: NotionPage[] }
   | { name: 'exporting' }
-  | { name: 'summary'; summary: BulkExportSummary; exportedWithoutHandwriting: Set<string> }
+  | { name: 'summary'; summary: BulkExportSummary }
   | { name: 'error'; message: string; canReconnect?: boolean }
 
 export interface NotionBulkExportModalProps {
@@ -172,10 +172,10 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
       cancelRequestedRef.current = false
       // Books a free user's run sent as text only. Their rows and summary lines say so.
       const exportedWithoutHandwriting = new Set<string>()
-      const noteFor = (outcome: BulkExportBookOutcome) =>
+      const detailFor = (outcome: BulkExportBookOutcome) =>
         outcome.status === 'success' && exportedWithoutHandwriting.has(outcome.contentId)
           ? EXPORTED_WITHOUT_HANDWRITING
-          : undefined
+          : outcome.error
       setCancelRequested(false)
       setSettledCount(0)
       setBookStatuses(
@@ -213,7 +213,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
           setBookStatuses((prev) =>
             prev.map((s) =>
               s.contentId === outcome.contentId
-                ? { ...s, state: outcome.status, error: outcome.error, note: noteFor(outcome) }
+                ? { ...s, state: outcome.status, detail: detailFor(outcome) }
                 : s
             )
           )
@@ -225,11 +225,11 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       if (summary.skipped.length > 0) {
         setBookStatuses((prev) =>
-          prev.map((s) => (summary.skipped.includes(s.contentId) ? { ...s, state: 'not_exported' } : s))
+          prev.map((s) => (summary.skipped.includes(s.contentId) ? { ...s, state: 'skipped', detail: 'Not exported' } : s))
         )
       }
 
-      setStep({ name: 'summary', summary, exportedWithoutHandwriting })
+      setStep({ name: 'summary', summary })
     },
     [books, scope, handwritingAllowed]
   )
@@ -327,13 +327,13 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
       )}
 
       {step.name === 'summary' && (() => {
-        const { summary, exportedWithoutHandwriting } = step
-        const withoutHandwriting = (o: BulkExportBookOutcome) =>
-          o.status === 'success' && exportedWithoutHandwriting.has(o.contentId)
+        const { summary } = step
+        // The rows hold the remark for a book sent without handwriting.
+        const detailOf = (contentId: string) => bookStatuses.find((s) => s.contentId === contentId)?.detail
         const successCount = summary.outcomes.filter((o) => o.status === 'success').length
         const failedOutcomes = summary.outcomes.filter((o) => o.status === 'failed')
         const skippedOutcomes = summary.outcomes.filter((o) => o.status === 'skipped')
-        const listedOutcomes = summary.outcomes.filter((o) => o.status !== 'success' || withoutHandwriting(o))
+        const listedOutcomes = summary.outcomes.filter((o) => o.status !== 'success' || detailOf(o.contentId))
         const notExportedCount = summary.skipped.length
 
         return (
@@ -366,7 +366,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
                     >
                       <span className="font-medium text-gray-900 dark:text-zinc-100">{outcome.bookTitle}</span>
                       {outcome.status === 'success'
-                        ? `: ${EXPORTED_WITHOUT_HANDWRITING}`
+                        ? `: ${detailOf(outcome.contentId)}`
                         : outcome.status === 'skipped'
                           ? `: Skipped. ${outcome.error}`
                           : `: ${outcome.error ?? 'Export failed.'}`}

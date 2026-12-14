@@ -13,18 +13,15 @@ import React from 'react'
 export interface BulkExportBookStatus {
   contentId: string
   bookTitle: string
-  /** `skipped` means nothing matched the choice. `not_exported` means the run stopped or was cancelled first. */
-  state: 'pending' | 'exporting' | 'success' | 'failed' | 'skipped' | 'not_exported'
+  state: 'pending' | 'exporting' | 'success' | 'failed' | 'skipped'
   /** Current export stage text (e.g. "Uploading images"), shown only while `state === 'exporting'`. */
   stage?: string
   /** Item index within the current stage (e.g. the 5th of 20 images), 1-based. Paired with `stageTotal` to render a "5/20" counter next to the stage text. */
   stageCurrent?: number
   /** Total item count for the current stage. Stages with a single logical step (e.g. "Sending to Notion...") report 1 here, which suppresses the counter since it would just say "0/1" or "1/1" for something that isn't really a countable list. */
   stageTotal?: number
-  /** Failure or skip reason, shown when `state` is `'failed'` or `'skipped'`. */
-  error?: string
-  /** Short remark on a successful export, e.g. that handwriting was left out. */
-  note?: string
+  /** Text at the end of a settled row: a failure or skip reason, "Not exported", or a remark on a success. */
+  detail?: string
 }
 
 interface BulkExportProgressListProps {
@@ -40,7 +37,6 @@ const STATE_ICON: Record<BulkExportBookStatus['state'], string> = {
   success: '✓', // ✓
   failed: '✕', // ✕
   skipped: '–', // –
-  not_exported: '–', // –
 }
 
 const STATE_COLOR: Record<BulkExportBookStatus['state'], string> = {
@@ -49,15 +45,6 @@ const STATE_COLOR: Record<BulkExportBookStatus['state'], string> = {
   success: 'text-green-600 dark:text-green-400',
   failed: 'text-red-600 dark:text-red-400',
   skipped: 'text-gray-400 dark:text-zinc-500',
-  not_exported: 'text-gray-400 dark:text-zinc-500',
-}
-
-/** The text shown at the end of a settled row. */
-function rowText(book: BulkExportBookStatus): string | undefined {
-  if (book.state === 'not_exported') return 'Not exported'
-  if (book.state === 'success') return book.note
-  if (book.state === 'failed' || book.state === 'skipped') return book.error
-  return undefined
 }
 
 /**
@@ -93,12 +80,12 @@ export function BulkExportProgressList({ books, settledCount, total }: BulkExpor
                 {book.stageTotal !== undefined && book.stageTotal > 1 && ` ${book.stageCurrent ?? 0}/${book.stageTotal}`}
               </span>
             )}
-            {rowText(book) && (
+            {book.state !== 'exporting' && book.detail && (
               <span
                 className={`text-xs truncate max-w-[40%] ${book.state === 'failed' ? 'text-red-500 dark:text-red-400' : 'text-gray-400 dark:text-zinc-500'}`}
-                title={rowText(book)}
+                title={book.detail}
               >
-                {rowText(book)}
+                {book.detail}
               </span>
             )}
           </li>

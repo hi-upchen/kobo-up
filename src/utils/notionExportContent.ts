@@ -48,7 +48,8 @@ export function filterChaptersForExport(chapters: IBookChapter[], content: Notio
  * Otherwise the page equals an Everything export, so it keeps the plain title.
  */
 export function exportPageTitle(bookTitle: string, content: NotionExportContent, chapters: IBookChapter[]): string {
-  const leavesOut = content === 'text' ? hasHandwritingNotes(chapters) : content === 'handwriting' && hasTextNotes(chapters)
+  const noteCount = (list: IBookChapter[]) => list.reduce((sum, chapter) => sum + chapter.notes.length, 0)
+  const leavesOut = noteCount(filterChaptersForExport(chapters, content)) < noteCount(chapters)
   return leavesOut ? bookTitle + MODES[content].titleSuffix : bookTitle
 }
 
