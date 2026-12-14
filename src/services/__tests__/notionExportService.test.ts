@@ -14,7 +14,14 @@ import {
   exportBookToNotion,
   NotionReauthRequiredError,
 } from '../notionExportService'
-import type { IBook, IBookChapter } from '@/types/kobo'
+import type { IBook, IBookChapter, IBookHighlightNAnnotation } from '@/types/kobo'
+import { getMarkupFilesByIds } from '@/services/markupService'
+
+// Handwriting images live in IndexedDB. The tests below return no stored files,
+// so a handwriting export sends the notes without uploading any image.
+jest.mock('@/services/markupService', () => ({
+  getMarkupFilesByIds: jest.fn(async () => new Map()),
+}))
 
 const makeChapter = (overrides: Partial<IBookChapter> = {}): IBookChapter => ({
   contentId: 'chapter-1',
@@ -159,5 +166,89 @@ describe('exportBookToNotion', () => {
     const result = await exportBookToNotion(book, [makeChapter()], 'parent-page-id')
 
     expect(result).toEqual({ success: true, pageUrl: 'https://notion.so/abc123', imagesFailed: undefined })
+  })
+})
+
+describe('exportBookToNotion content choice', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+    ;(getMarkupFilesByIds as jest.Mock).mockClear()
+  })
+
+  const note = (bookmarkId: string, type: string, annotation: string | null = null): IBookHighlightNAnnotation => ({
+    annotation,
+    bookmarkId,
+    startContainerPath: '',
+    startOffset: 0,
+    chapterProgress: 0,
+    contentId: 'chapter-1',
+    dateCreated: '',
+    hidden: 'false',
+    text: type === 'markup' ? '' : `Text ${bookmarkId}`,
+    type,
+    volumeId: 'book-1',
+  })
+
+  const mixedChapters = [
+    makeChapter({ title: 'Mixed', notes: [note('t1', 'highlight', 'Typed'), note('h1', 'markup')] }),
+    makeChapter({ title: 'Handwriting', notes: [note('h2', 'markup')] }),
+  ]
+
+  /** Runs one export and returns the JSON body sent to the export route. */
+  async function exportAndReadPayload(content?: 'all' | 'text' | 'handwriting') {
+    const fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        makeStreamResponse(sseBody([{ stage: 'done', success: true, pageUrl: 'https://notion.so/x' }])) as unknown as Response
+      )
+    await exportBookToNotion(book, mixedChapters, 'parent-page-id', undefined, content ? { content } : undefined)
+    const exportCall = fetchSpy.mock.calls.find(([url]: unknown[]) => url === '/api/notion/export')!
+    return JSON.parse((exportCall[1] as RequestInit).body as string)
+  }
+
+  const payloadNotes = (payload: { chapters: IBookChapter[] }) =>
+    payload.chapters.map((c) => [c.title, c.notes.map((n) => n.bookmarkId)])
+
+  it('sends everything with the plain title by default', async () => {
+    const payload = await exportAndReadPayload()
+    expect(payload.bookTitle).toBe('Test Book')
+    expect(payloadNotes(payload)).toEqual([
+      ['Mixed', ['t1', 'h1']],
+      ['Handwriting', ['h2']],
+    ])
+    expect(getMarkupFilesByIds).toHaveBeenCalledWith(['h1', 'h2'])
+  })
+
+  it('sends text highlights with typed notes, loads no images and adds the Highlights suffix', async () => {
+    const payload = await exportAndReadPayload('text')
+    expect(payload.bookTitle).toBe('Test Book — Highlights')
+    expect(payloadNotes(payload)).toEqual([['Mixed', ['t1']]])
+    expect(payload.chapters[0].notes[0].annotation).toBe('Typed')
+    expect(payload.imageUploads).toEqual({})
+    expect(getMarkupFilesByIds).not.toHaveBeenCalled()
+  })
+
+  it('sends only handwriting and adds the Handwriting suffix', async () => {
+    const payload = await exportAndReadPayload('handwriting')
+    expect(payload.bookTitle).toBe('Test Book — Handwriting')
+    expect(payloadNotes(payload)).toEqual([
+      ['Mixed', ['h1']],
+      ['Handwriting', ['h2']],
+    ])
+    expect(getMarkupFilesByIds).toHaveBeenCalledWith(['h1', 'h2'])
+  })
+
+  it('calls no API and reports nothing_to_export when nothing matches', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch')
+    const textOnly = [makeChapter({ notes: [note('t1', 'highlight')] })]
+
+    const result = await exportBookToNotion(book, textOnly, 'parent-page-id', undefined, { content: 'handwriting' })
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(result).toEqual({
+      success: false,
+      error: 'This book has no handwritten notes to export.',
+      errorCode: 'nothing_to_export',
+    })
   })
 })

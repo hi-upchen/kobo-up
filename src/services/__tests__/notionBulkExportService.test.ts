@@ -315,4 +315,29 @@ describe('runBulkNotionExport', () => {
 
     fetchSpy.mockRestore()
   })
+
+  it('skips a book with nothing matching the choice, keeps going and does not count it as failed', async () => {
+    const exportBook = jest.fn(async (book: IBook): Promise<NotionExportResult> =>
+      book.contentId === 'b'
+        ? { success: false, error: 'This book has no handwritten notes to export.', errorCode: 'nothing_to_export' }
+        : { success: true, pageUrl: `https://notion.so/${book.contentId}` }
+    )
+    const settled: string[] = []
+
+    const summary = await runBulkNotionExport([makeBook('a'), makeBook('b'), makeBook('c')], PARENT_PAGE_ID, neverCancel, {
+      loadChapters: trackingLoadChapters([]),
+      exportBook,
+      onBookSettled: (outcome) => settled.push(`${outcome.contentId}:${outcome.status}`),
+    })
+
+    expect(settled).toEqual(['a:success', 'b:skipped', 'c:success'])
+    expect(summary.outcomes[1]).toEqual({
+      contentId: 'b',
+      bookTitle: 'Book b',
+      status: 'skipped',
+      error: 'This book has no handwritten notes to export.',
+    })
+    expect(summary.outcomes.filter((o) => o.status === 'failed')).toHaveLength(0)
+    expect(summary).toEqual(expect.objectContaining({ stoppedEarly: false, skipped: [] }))
+  })
 })

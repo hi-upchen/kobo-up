@@ -14,14 +14,15 @@
  * at the cost of total wall-clock time for large libraries.
  */
 import type { IBook, IBookChapter } from '@/types/kobo'
-import { exportBookToNotion, type NotionExportResult } from './notionExportService'
+import { exportBookToNotion, NOTHING_TO_EXPORT, type NotionExportResult } from './notionExportService'
 
 /** The outcome of exporting a single book within a bulk run. */
 export interface BulkExportBookOutcome {
   contentId: string
   bookTitle: string
-  status: 'success' | 'failed'
-  /** Human-readable failure reason. Present only when `status` is `'failed'`. */
+  /** `skipped` means the book has nothing to export for the chosen content. No Notion page is created. */
+  status: 'success' | 'failed' | 'skipped'
+  /** Human-readable failure or skip reason. Present only when `status` is `'failed'` or `'skipped'`. */
   error?: string
   /** Machine-readable error code from the export API, e.g. `'reauth_required'`. */
   errorCode?: string
@@ -72,7 +73,7 @@ export interface BulkExportHooks {
   onBookStart?: (book: IBook, index: number, total: number) => void
   /** Called for in-flight stage updates (image upload progress, etc.) while a book is exporting. */
   onBookProgress?: (book: IBook, stage: string, current: number, total: number) => void
-  /** Called once a book's export has settled (succeeded or failed). */
+  /** Called once a book's export has settled (succeeded, failed or skipped). */
   onBookSettled?: (outcome: BulkExportBookOutcome, index: number, total: number) => void
 }
 
@@ -95,6 +96,9 @@ function toOutcome(book: IBook, result: NotionExportResult): BulkExportBookOutco
       pageUrl: result.pageUrl,
       imagesFailed: result.imagesFailed,
     }
+  }
+  if (result.errorCode === NOTHING_TO_EXPORT) {
+    return { contentId: book.contentId, bookTitle, status: 'skipped', error: result.error }
   }
   return {
     contentId: book.contentId,

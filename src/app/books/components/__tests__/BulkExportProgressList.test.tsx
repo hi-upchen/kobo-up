@@ -135,4 +135,15 @@ describe('BulkExportProgressList', () => {
     const bar = container.querySelector('[role="progressbar"]') as HTMLElement
     expect(bar.style.width).toBe('100%')
   })
+
+  it('shows the reason next to a book skipped for having nothing to export', () => {
+    const skipped: BulkExportBookStatus[] = [
+      { contentId: 'f', bookTitle: 'Book F', state: 'skipped', error: 'This book has no handwritten notes to export.' },
+    ]
+    act(() => {
+      root.render(<BulkExportProgressList books={skipped} settledCount={1} total={1} />)
+    })
+
+    expect(container.querySelector('li')!.textContent).toContain('This book has no handwritten notes to export.')
+  })
 })
