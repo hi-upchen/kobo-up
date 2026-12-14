@@ -8,6 +8,7 @@
  *
  * The dialog also asks what to export: everything, text highlights only or
  * handwritten notes only. The choice starts fresh each time the dialog opens.
+ * With no option open, the page rows are disabled, so no export can start.
  */
 import React, { useState } from 'react'
 import clsx from 'clsx'
@@ -18,7 +19,7 @@ import type { NotionPage } from '@/services/notionExportService'
 import {
   defaultExportContent,
   exportContentOptions,
-  handwritingLocked,
+  NOTHING_OPEN_MESSAGE,
   type NotionExportContent,
 } from '@/utils/notionExportContent'
 
@@ -33,6 +34,8 @@ interface NotionPagePickerProps {
   canExportHandwriting: boolean
   /** False when there is no handwriting. Handwritten notes only is then disabled, and Everything needs no Pro. */
   hasHandwriting?: boolean
+  /** False when there is no text. Text highlights only is then disabled. */
+  hasText?: boolean
   onSelect: (pageId: string, content: NotionExportContent) => void
   onCancel: () => void
 }
@@ -48,34 +51,51 @@ export function NotionPagePicker({
   optionDetails,
   canExportHandwriting,
   hasHandwriting,
+  hasText,
   onSelect,
   onCancel,
 }: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
-  const locked = handwritingLocked(canExportHandwriting, hasHandwriting)
-  const [chosen, setContent] = useState(() => defaultExportContent(locked))
-  // The licence can change while the dialog is open, e.g. a revoked key or one removed in another tab.
-  // Once the handwriting options lock, the shown choice and the exported choice both fall back to text.
-  const content: NotionExportContent = locked ? 'text' : chosen
+  const [chosen, setChosen] = useState<NotionExportContent | null>(null)
+  // The last Pro option clicked by a free user. It is selected once a key unlocks it.
+  const [wantedPro, setWantedPro] = useState<NotionExportContent | null>(null)
   const [upgradeShown, setUpgradeShown] = useState(false)
-  const options = exportContentOptions({ canExportHandwriting, hasHandwriting, details: optionDetails })
+  const options = exportContentOptions({ canExportHandwriting, hasHandwriting, hasText, details: optionDetails })
+  // The choice follows the licence. A key can unlock a Pro option. A revoked key, or one removed in another tab, can lock it again.
+  // So the shown and exported choice is the first open one of: the wanted Pro option, the picked option, the default.
+  const isOpenOption = (id: NotionExportContent | null) => options.some((o) => o.id === id && o.state === 'available')
+  const content = [wantedPro, chosen].find(isOpenOption) ?? defaultExportContent(options)
 
   const filtered = search ? pages.filter((p) => p.title.toLowerCase().includes(search.toLowerCase())) : pages
 
   const handleClose = () => {
     setSearch('')
+    setWantedPro(null)
     onCancel()
   }
 
   const handleSelect = (pageId: string) => {
+    if (!content) return
     setSearch('')
+    setWantedPro(null)
     onSelect(pageId, content)
+  }
+
+  const handleOptionClick = (id: NotionExportContent, state: string) => {
+    // A Pro option opens the upgrade dialog. It is selected only once a key unlocks it.
+    if (state === 'pro') {
+      setWantedPro(id)
+      setUpgradeShown(true)
+      return
+    }
+    setWantedPro(null)
+    setChosen(id)
   }
 
   return (
     <Dialog size="sm" open={isOpen} onClose={handleClose}>
       <DialogTitle>Choose a Notion page</DialogTitle>
-      <DialogDescription>{typeof description === 'function' ? description(content) : description}</DialogDescription>
+      <DialogDescription>{typeof description === 'function' ? description(content ?? 'all') : description}</DialogDescription>
       <DialogBody>
         <p id="notion-export-content-label" className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
           What to export
@@ -89,9 +109,8 @@ export function NotionPagePicker({
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                disabled={option.state === 'no_handwriting'}
-                // A Pro option opens the upgrade dialog and keeps the current choice.
-                onClick={() => (option.state === 'pro' ? setUpgradeShown(true) : setContent(option.id))}
+                disabled={option.state === 'no_handwriting' || option.state === 'no_text'}
+                onClick={() => handleOptionClick(option.id, option.state)}
                 className={clsx(
                   'w-full text-left rounded-lg border px-3 py-2 flex items-start gap-2.5 transition disabled:cursor-not-allowed disabled:opacity-50',
                   selected
@@ -121,6 +140,7 @@ export function NotionPagePicker({
             )
           })}
         </div>
+        {!content && <p className="-mt-2 mb-4 text-xs text-gray-500 dark:text-zinc-400">{NOTHING_OPEN_MESSAGE}</p>}
         <input
           type="text"
           placeholder="Search pages..."
@@ -134,8 +154,9 @@ export function NotionPagePicker({
             <button
               key={page.id}
               type="button"
+              disabled={!content}
               onClick={() => handleSelect(page.id)}
-              className="w-full text-left rounded-lg px-3 py-2.5 hover:bg-gray-100 dark:hover:bg-zinc-700 transition flex items-center gap-2"
+              className="w-full text-left rounded-lg px-3 py-2.5 enabled:hover:bg-gray-100 dark:enabled:hover:bg-zinc-700 transition flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <svg className="h-4 w-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />

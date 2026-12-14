@@ -12,7 +12,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import { NotionPagePicker } from '../NotionPagePicker'
 import type { NotionExportContent } from '@/utils/notionExportContent'
 
-jest.mock('@/lib/pro/licenseClient', () => ({ useHasProLicense: () => false }))
+// The upgrade dialog reads the licence itself. Tests flip this to simulate a key activation.
+let mockHasLicense = false
+jest.mock('@/lib/pro/licenseClient', () => ({ useHasProLicense: () => mockHasLicense }))
 jest.mock('@/components/LicenseEntry', () => ({ LicenseEntry: () => null }))
 
 const PAGES = [{ id: 'page-1', title: 'Reading Notes', lastEdited: '' }]
@@ -33,7 +35,7 @@ describe('NotionPagePicker what to export', () => {
   let root: Root
   let onSelect: jest.Mock
 
-  async function renderPicker(props: { canExportHandwriting: boolean; hasHandwriting?: boolean }) {
+  async function renderPicker(props: { canExportHandwriting: boolean; hasHandwriting?: boolean; hasText?: boolean }) {
     await act(async () => {
       root.render(
         <NotionPagePicker
@@ -55,6 +57,7 @@ describe('NotionPagePicker what to export', () => {
 
   beforeEach(() => {
     window.dataLayer = []
+    mockHasLicense = false
     onSelect = jest.fn()
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -135,5 +138,61 @@ describe('NotionPagePicker what to export', () => {
     await renderPicker({ canExportHandwriting: true, hasHandwriting: false })
     await renderPicker({ canExportHandwriting: false, hasHandwriting: false })
     expect(checked()).toEqual(['Everything'])
+  })
+
+  const pageRow = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Reading Notes')!
+  const upgradeOpen = () => document.body.textContent!.includes('Handwritten-note export is a Pro feature')
+  /** Simulates a successful key entry: the licence store turns Pro, and the caller passes the new flag down. */
+  async function activateKey(props: { hasHandwriting?: boolean; hasText?: boolean } = {}) {
+    mockHasLicense = true
+    await renderPicker({ canExportHandwriting: true, ...props })
+  }
+
+  it('selects the clicked Pro option after a key is activated', async () => {
+    await renderPicker({ canExportHandwriting: false })
+    await click(option('Everything'))
+    expect(upgradeOpen()).toBe(true)
+
+    await activateKey()
+
+    expect(upgradeOpen()).toBe(false)
+    expect(checked()).toEqual(['Everything'])
+    await click(pageRow())
+    expect(onSelect).toHaveBeenCalledWith('page-1', 'all')
+  })
+
+  it('keeps the selection when the upgrade dialog closes without a key', async () => {
+    await renderPicker({ canExportHandwriting: false })
+    await click(option('Handwritten notes only'))
+    await click(Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Close')!)
+
+    expect(upgradeOpen()).toBe(false)
+    expect(checked()).toEqual(['Text highlights only'])
+  })
+
+  it('selects nothing and disables the page rows for a free user on a handwriting-only book', async () => {
+    await renderPicker({ canExportHandwriting: false, hasText: false })
+
+    expect(checked()).toEqual([])
+    expect(option('Text highlights only').disabled).toBe(true)
+    expect(option('Text highlights only').textContent).toContain('This book has no text highlights.')
+    expect(option('Text highlights only').textContent).not.toContain('PRO')
+    expect(document.body.textContent).toContain('This book has only handwritten notes. Exporting them needs Pro.')
+    expect(pageRow().disabled).toBe(true)
+    await click(pageRow())
+    expect(onSelect).not.toHaveBeenCalled()
+
+    await click(option('Handwritten notes only'))
+    await activateKey({ hasText: false })
+
+    expect(checked()).toEqual(['Handwritten notes only'])
+    expect(pageRow().disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('Exporting them needs Pro.')
+  })
+
+  it('starts Pro on Everything for a handwriting-only book with Text highlights only disabled', async () => {
+    await renderPicker({ canExportHandwriting: true, hasText: false })
+    expect(checked()).toEqual(['Everything'])
+    expect(option('Text highlights only').disabled).toBe(true)
   })
 })

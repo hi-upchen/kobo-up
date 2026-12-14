@@ -75,7 +75,7 @@ const option = (label: string) =>
     b.textContent?.startsWith(label)
   )!
 const pageButton = () =>
-  Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Reading Notes')!
+  Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Reading Notes')!
 
 describe('NotionBulkExportModal content choice', () => {
   let container: HTMLDivElement
@@ -147,5 +147,20 @@ describe('NotionBulkExportModal content choice', () => {
     expect(option('Text highlights only').getAttribute('aria-checked')).toBe('true')
     expect(option('Everything').textContent).toContain('PRO')
     expect(option('Handwritten notes only').textContent).toContain('PRO')
+  })
+
+  it('disables Text highlights only when no selected book has text', async () => {
+    const hwOnly: IBook = { contentId: 'book-1', bookTitle: 'Walden', totalHighlights: 2, totalNotes: 0, totalHandwriting: 2 }
+
+    ;(useHasProLicense as jest.Mock).mockReturnValue(true)
+    await renderModal([hwOnly])
+    expect(option('Text highlights only').disabled).toBe(true)
+    expect(option('Everything').getAttribute('aria-checked')).toBe('true')
+
+    ;(useHasProLicense as jest.Mock).mockReturnValue(false)
+    await renderModal([{ ...hwOnly, contentId: 'book-2' }])
+    expect(option('Text highlights only').disabled).toBe(true)
+    expect(option('Everything').textContent).toContain('PRO')
+    expect(pageButton().disabled).toBe(true)
   })
 })

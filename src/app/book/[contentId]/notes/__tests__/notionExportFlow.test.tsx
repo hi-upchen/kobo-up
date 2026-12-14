@@ -156,4 +156,16 @@ describe('single-book Notion export for a free user', () => {
     expect(payload.chapters[0].notes.map((n: IBookHighlightNAnnotation) => n.bookmarkId)).toEqual(['t1'])
     expect(limitEvents()).toHaveLength(0)
   })
+
+  it('shows no error for a book with only handwriting, and starts no export', async () => {
+    await openPageDialog(chapterWith([note('h1', 'markup')]))
+
+    expect(option('Text highlights only').disabled).toBe(true)
+    expect(document.body.textContent).toContain('This book has only handwritten notes. Exporting them needs Pro.')
+    await click(buttonByText('Reading Notes'))
+
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toContain('This book has no text highlights to export.')
+    expect(document.body.textContent).toContain('Choose a Notion page')
+  })
 })

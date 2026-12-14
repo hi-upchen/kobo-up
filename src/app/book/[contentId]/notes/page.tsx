@@ -14,7 +14,7 @@ import { pushToDataLayer } from '@/utils/gtm';
 import { useHasProLicense } from '@/lib/pro/licenseClient';
 import { canExportHandwriting } from '@/lib/pro/limits';
 import { NotionPagePicker } from '@/components/NotionPagePicker';
-import { hasHandwritingNotes, singleBookOptionDetails, type NotionExportContent } from '@/utils/notionExportContent';
+import { hasHandwritingNotes, hasTextNotes, singleBookOptionDetails, type NotionExportContent } from '@/utils/notionExportContent';
 
 import { DonationCard } from '@/components/DonationCard'
 import { ExportFeedbackQuestion } from '@/components/ExportFeedbackQuestion'
@@ -365,6 +365,7 @@ function NotesPageContent() {
           optionDetails={singleBookOptionDetails(pagePicker.chapters)}
           canExportHandwriting={canExportHandwriting(hasProLicense)}
           hasHandwriting={hasHandwritingNotes(pagePicker.chapters)}
+          hasText={hasTextNotes(pagePicker.chapters)}
           onSelect={startNotionExport}
           onCancel={() => setPagePicker(null)}
         />

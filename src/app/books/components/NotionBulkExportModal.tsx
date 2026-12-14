@@ -32,6 +32,7 @@ import { canExportHandwriting } from '@/lib/pro/limits'
 import { pushToDataLayer } from '@/utils/gtm'
 import {
   booksHaveHandwriting,
+  booksHaveText,
   bulkExportDescription,
   handwritingLocked,
   hasHandwritingNotes,
@@ -235,6 +236,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         description={(content) => bulkExportDescription(books, content)}
         canExportHandwriting={handwritingAllowed}
         hasHandwriting={booksHaveHandwriting(books)}
+        hasText={booksHaveText(books)}
         onSelect={handleStartExport}
         onCancel={onClose}
       />
