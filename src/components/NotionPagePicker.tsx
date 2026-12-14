@@ -2,30 +2,58 @@
 
 /**
  * Reusable dialog for picking a single Notion page to act as the export
- * destination. Presentational only — the caller supplies the already-fetched
- * page list (via `fetchNotionPages()`) and handles what happens once a page
- * is chosen, so this same component can back both a single-book export flow
- * and a bulk/library-wide export flow.
+ * destination. The caller supplies the already-fetched page list (via
+ * `fetchNotionPages()`) and handles what happens once a page is chosen, so
+ * this same component backs both the single-book and the bulk export flow.
+ *
+ * The dialog also asks what to export: everything, text highlights only or
+ * handwritten notes only. The choice starts fresh each time the dialog opens.
  */
 import React, { useState } from 'react'
+import clsx from 'clsx'
 import { Dialog, DialogTitle, DialogDescription, DialogBody } from '@/components/dialog'
+import { Badge } from '@/components/badge'
+import { UpgradeDialog } from '@/components/UpgradeDialog'
 import type { NotionPage } from '@/services/notionExportService'
+import {
+  defaultExportContent,
+  exportContentOptions,
+  type NotionExportContent,
+} from '@/utils/notionExportContent'
 
 interface NotionPagePickerProps {
   isOpen: boolean
   pages: NotionPage[]
-  /** Shown under the title, e.g. "12 books will be exported as sub-pages under the page you choose." */
-  description: string
-  onSelect: (pageId: string) => void
+  /** Shown under the title. A function lets it change with the choice, e.g. how many books are skipped. */
+  description: string | ((content: NotionExportContent) => string)
+  /** Sub-label for each open option. The bulk sub-labels are the default. */
+  optionDetails?: Record<NotionExportContent, string>
+  /** False for free users once Pro limits are active. The two handwriting options then open the upgrade dialog. */
+  canExportHandwriting: boolean
+  /** False when the book has no handwriting. Handwritten notes only is then disabled. */
+  hasHandwriting?: boolean
+  onSelect: (pageId: string, content: NotionExportContent) => void
   onCancel: () => void
 }
 
 /**
- * Renders a searchable list of the user's Notion pages and reports the
- * chosen page's ID via `onSelect`.
+ * Renders the "What to export" choice and a searchable list of the user's
+ * Notion pages. It reports the chosen page's ID and the choice via `onSelect`.
  */
-export function NotionPagePicker({ isOpen, pages, description, onSelect, onCancel }: NotionPagePickerProps) {
+export function NotionPagePicker({
+  isOpen,
+  pages,
+  description,
+  optionDetails,
+  canExportHandwriting,
+  hasHandwriting,
+  onSelect,
+  onCancel,
+}: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
+  const [content, setContent] = useState(() => defaultExportContent(canExportHandwriting))
+  const [upgradeShown, setUpgradeShown] = useState(false)
+  const options = exportContentOptions({ canExportHandwriting, hasHandwriting, details: optionDetails })
 
   const filtered = search ? pages.filter((p) => p.title.toLowerCase().includes(search.toLowerCase())) : pages
 
@@ -36,14 +64,58 @@ export function NotionPagePicker({ isOpen, pages, description, onSelect, onCance
 
   const handleSelect = (pageId: string) => {
     setSearch('')
-    onSelect(pageId)
+    onSelect(pageId, content)
   }
 
   return (
     <Dialog size="sm" open={isOpen} onClose={handleClose}>
       <DialogTitle>Choose a Notion page</DialogTitle>
-      <DialogDescription>{description}</DialogDescription>
+      <DialogDescription>{typeof description === 'function' ? description(content) : description}</DialogDescription>
       <DialogBody>
+        <p id="notion-export-content-label" className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
+          What to export
+        </p>
+        <div role="radiogroup" aria-labelledby="notion-export-content-label" className="mb-4 space-y-1.5">
+          {options.map((option) => {
+            const selected = option.id === content
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={option.state === 'no_handwriting'}
+                // A Pro option opens the upgrade dialog and keeps the current choice.
+                onClick={() => (option.state === 'pro' ? setUpgradeShown(true) : setContent(option.id))}
+                className={clsx(
+                  'w-full text-left rounded-lg border px-3 py-2 flex items-start gap-2.5 transition disabled:cursor-not-allowed disabled:opacity-50',
+                  selected
+                    ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40'
+                    : 'border-gray-200 dark:border-zinc-700 enabled:hover:bg-gray-100 dark:enabled:hover:bg-zinc-700'
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={clsx(
+                    'mt-0.5 h-4 w-4 shrink-0 rounded-full',
+                    selected ? 'border-[5px] border-indigo-600' : 'border border-gray-400 dark:border-zinc-500'
+                  )}
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-gray-900 dark:text-white">
+                    <span data-option-label>{option.label}</span>
+                    {option.state === 'pro' && (
+                      <Badge color="amber" className="text-[10px]/4 font-bold">
+                        PRO
+                      </Badge>
+                    )}
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-zinc-400">{option.detail}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
         <input
           type="text"
           placeholder="Search pages..."
@@ -75,6 +147,8 @@ export function NotionPagePicker({ isOpen, pages, description, onSelect, onCance
         >
           Cancel
         </button>
+        {/* Rendered inside this dialog so it stacks on top without closing the picker. */}
+        <UpgradeDialog limit={upgradeShown ? 'handwriting' : null} onClose={() => setUpgradeShown(false)} />
       </DialogBody>
     </Dialog>
   )
