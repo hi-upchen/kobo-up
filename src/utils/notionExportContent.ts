@@ -29,12 +29,6 @@ const MODES: Record<NotionExportContent, { label: string; titleSuffix: string; b
 
 export const isHandwriting = (note: IBookHighlightNAnnotation) => note.type === 'markup'
 
-/** True when a note belongs in the export for this choice. */
-function matches(note: IBookHighlightNAnnotation, content: NotionExportContent): boolean {
-  if (content === 'all') return true
-  return content === 'handwriting' ? isHandwriting(note) : !isHandwriting(note)
-}
-
 /**
  * Returns the chapters to export for this choice.
  * A chapter with no notes left is dropped, heading included.
@@ -42,8 +36,9 @@ function matches(note: IBookHighlightNAnnotation, content: NotionExportContent):
  */
 export function filterChaptersForExport(chapters: IBookChapter[], content: NotionExportContent): IBookChapter[] {
   if (content === 'all') return chapters
+  const wantHandwriting = content === 'handwriting'
   return chapters
-    .map((chapter) => ({ ...chapter, notes: chapter.notes.filter((note) => matches(note, content)) }))
+    .map((chapter) => ({ ...chapter, notes: chapter.notes.filter((note) => isHandwriting(note) === wantHandwriting) }))
     .filter((chapter) => chapter.notes.length > 0)
 }
 

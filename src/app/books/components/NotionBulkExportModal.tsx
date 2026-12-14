@@ -33,6 +33,7 @@ import { pushToDataLayer } from '@/utils/gtm'
 import {
   booksHaveHandwriting,
   bulkExportDescription,
+  handwritingLocked,
   hasHandwritingNotes,
   type NotionExportContent,
 } from '@/utils/notionExportContent'
@@ -179,7 +180,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         // The counts can differ from the loaded chapters, so a book with handwriting exports as text only.
         exportBook: (book, chapters, pageId, onProgress) =>
           exportBookToNotion(book, chapters, pageId, onProgress, {
-            content: !handwritingAllowed && hasHandwritingNotes(chapters) ? 'text' : content,
+            content: handwritingLocked(handwritingAllowed, hasHandwritingNotes(chapters)) ? 'text' : content,
           }),
         onBookStart: (book) => {
           setBookStatuses((prev) =>

@@ -35,8 +35,6 @@ interface PagePickerState {
   pages: NotionPage[]
   book: IBook
   chapters: IBookChapter[]
-  hasHandwriting: boolean
-  optionDetails: Record<NotionExportContent, string>
 }
 
 function NotesPageContent() {
@@ -255,13 +253,7 @@ function NotesPageContent() {
       }
 
       // Show page picker
-      setPagePicker({
-        pages,
-        book,
-        chapters,
-        hasHandwriting: hasHandwritingNotes(chapters),
-        optionDetails: singleBookOptionDetails(chapters),
-      });
+      setPagePicker({ pages, book, chapters });
     } catch (error) {
       console.error('Notion pages error:', error);
       if (error instanceof NotionReauthRequiredError) {
@@ -370,9 +362,9 @@ function NotesPageContent() {
           isOpen
           pages={pagePicker.pages}
           description={`“${pagePicker.book.bookTitle ?? pagePicker.book.title ?? 'Untitled'}” will be exported as a sub-page under the page you choose.`}
-          optionDetails={pagePicker.optionDetails}
+          optionDetails={singleBookOptionDetails(pagePicker.chapters)}
           canExportHandwriting={canExportHandwriting(hasProLicense)}
-          hasHandwriting={pagePicker.hasHandwriting}
+          hasHandwriting={hasHandwritingNotes(pagePicker.chapters)}
           onSelect={startNotionExport}
           onCancel={() => setPagePicker(null)}
         />
