@@ -237,6 +237,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         canExportHandwriting={handwritingAllowed}
         hasHandwriting={booksHaveHandwriting(books)}
         hasText={booksHaveText(books)}
+        bulk
         onSelect={handleStartExport}
         onCancel={onClose}
       />

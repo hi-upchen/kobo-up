@@ -19,7 +19,7 @@ import type { NotionPage } from '@/services/notionExportService'
 import {
   defaultExportContent,
   exportContentOptions,
-  NOTHING_OPEN_MESSAGE,
+  closedOptionText,
   type ExportContentOptionState,
   type NotionExportContent,
 } from '@/utils/notionExportContent'
@@ -28,7 +28,7 @@ interface NotionPagePickerProps {
   isOpen: boolean
   pages: NotionPage[]
   /** Shown under the title. A function lets it change with the choice, e.g. how many books are skipped. */
-  description: string | ((content: NotionExportContent) => string)
+  description: string | ((content: NotionExportContent | null) => string)
   /** Sub-label for each open option. The bulk sub-labels are the default. */
   optionDetails?: Record<NotionExportContent, string>
   /** False for free users once Pro limits are active. With handwriting present, the two handwriting options then open the upgrade dialog. */
@@ -37,6 +37,8 @@ interface NotionPagePickerProps {
   hasHandwriting?: boolean
   /** False when there is no text. Text highlights only is then disabled. */
   hasText?: boolean
+  /** True in the bulk dialog. The closed-option texts then speak of the selected books. */
+  bulk?: boolean
   onSelect: (pageId: string, content: NotionExportContent) => void
   onCancel: () => void
 }
@@ -53,24 +55,27 @@ export function NotionPagePicker({
   canExportHandwriting,
   hasHandwriting,
   hasText,
+  bulk = false,
   onSelect,
   onCancel,
 }: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
-  // The last clicked option, Pro options included.
+  // The last option the user picked.
   const [chosen, setChosen] = useState<NotionExportContent | null>(null)
-  const [upgradeShown, setUpgradeShown] = useState(false)
-  const options = exportContentOptions({ canExportHandwriting, hasHandwriting, hasText, details: optionDetails })
+  // The Pro option clicked while the upgrade dialog is open. It becomes the choice only if a key unlocks it there.
+  const [wantedPro, setWantedPro] = useState<NotionExportContent | null>(null)
+  const options = exportContentOptions({ canExportHandwriting, hasHandwriting, hasText, bulk, details: optionDetails })
   // The choice follows the licence. A key can unlock a Pro option. A revoked key, or one removed in another tab, can lock it again.
   // A locked choice falls back to the default. Text is then the only open option, and it is also the default.
-  const chosenIsOpen = options.some((o) => o.id === chosen && o.state === 'available')
-  const content = chosenIsOpen ? chosen : defaultExportContent(options)
+  const isOpenOption = (id: NotionExportContent | null) => options.some((o) => o.id === id && o.state === 'available')
+  const content = isOpenOption(chosen) ? chosen : defaultExportContent(options)
 
   const filtered = search ? pages.filter((p) => p.title.toLowerCase().includes(search.toLowerCase())) : pages
 
   const handleClose = () => {
     setSearch('')
     setChosen(null)
+    setWantedPro(null)
     onCancel()
   }
 
@@ -82,15 +87,26 @@ export function NotionPagePicker({
   }
 
   const handleOptionClick = (id: NotionExportContent, state: ExportContentOptionState) => {
-    setChosen(id)
-    // A Pro option opens the upgrade dialog. It shows as selected once a key unlocks it.
-    if (state === 'pro') setUpgradeShown(true)
+    if (state !== 'pro') {
+      setChosen(id)
+      return
+    }
+    // A Pro option opens the upgrade dialog. The shown choice is kept as the user's pick,
+    // so a key that arrives later, e.g. from another tab, does not move it.
+    setChosen(content)
+    setWantedPro(id)
+  }
+
+  // The upgrade dialog closes itself once a key works. Without a key the click is forgotten.
+  const handleUpgradeClose = () => {
+    if (isOpenOption(wantedPro)) setChosen(wantedPro)
+    setWantedPro(null)
   }
 
   return (
     <Dialog size="sm" open={isOpen} onClose={handleClose}>
       <DialogTitle>Choose a Notion page</DialogTitle>
-      <DialogDescription>{typeof description === 'function' ? description(content ?? 'all') : description}</DialogDescription>
+      <DialogDescription>{typeof description === 'function' ? description(content) : description}</DialogDescription>
       <DialogBody>
         <p id="notion-export-content-label" className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
           What to export
@@ -135,7 +151,9 @@ export function NotionPagePicker({
             )
           })}
         </div>
-        {!content && <p className="-mt-2 mb-4 text-xs text-gray-500 dark:text-zinc-400">{NOTHING_OPEN_MESSAGE}</p>}
+        {!content && (
+          <p className="-mt-2 mb-4 text-xs text-gray-500 dark:text-zinc-400">{closedOptionText(bulk).nothingOpen}</p>
+        )}
         <input
           type="text"
           placeholder="Search pages..."
@@ -169,7 +187,7 @@ export function NotionPagePicker({
           Cancel
         </button>
         {/* Rendered inside this dialog so it stacks on top without closing the picker. */}
-        <UpgradeDialog limit={upgradeShown ? 'handwriting' : null} onClose={() => setUpgradeShown(false)} />
+        <UpgradeDialog limit={wantedPro ? 'handwriting' : null} onClose={handleUpgradeClose} />
       </DialogBody>
     </Dialog>
   )

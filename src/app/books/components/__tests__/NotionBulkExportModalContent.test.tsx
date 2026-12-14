@@ -163,4 +163,22 @@ describe('NotionBulkExportModal content choice', () => {
     expect(option('Everything').textContent).toContain('PRO')
     expect(pageButton().disabled).toBe(true)
   })
+
+  it('uses the selected-books wording in each closed state', async () => {
+    const textOnly = (id: string): IBook => ({ contentId: id, bookTitle: id, totalHighlights: 1, totalNotes: 0, totalHandwriting: 0 })
+    const hwOnly = (id: string): IBook => ({ contentId: id, bookTitle: id, totalHighlights: 1, totalNotes: 0, totalHandwriting: 1 })
+
+    ;(useHasProLicense as jest.Mock).mockReturnValue(true)
+    await renderModal([textOnly('a'), textOnly('b')])
+    expect(option('Handwritten notes only').textContent).toContain('None of the selected books have handwritten notes.')
+
+    await renderModal([hwOnly('c'), hwOnly('d')])
+    expect(option('Text highlights only').textContent).toContain('None of the selected books have text highlights.')
+
+    ;(useHasProLicense as jest.Mock).mockReturnValue(false)
+    await renderModal([hwOnly('e'), hwOnly('f')])
+    expect(document.body.textContent).toContain('The selected books have only handwritten notes. Exporting them needs Pro.')
+    expect(document.body.textContent).toContain('No books can be exported yet.')
+    expect(document.body.textContent).not.toContain('will be exported')
+  })
 })

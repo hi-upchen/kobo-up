@@ -310,3 +310,16 @@ describe('countLibraryNotes', () => {
     expect(countBulkExport([{ contentId: 'z', ...countLibraryNotes([note('t1')]) }], 'handwriting')).toEqual({ exported: 0, skipped: 1 })
   })
 })
+
+describe('bulk wording', () => {
+  it('speaks of the selected books for closed options in the bulk dialog', () => {
+    const noHandwriting = exportContentOptions({ canExportHandwriting: true, hasHandwriting: false, bulk: true })
+    expect(noHandwriting[2].detail).toBe('None of the selected books have handwritten notes.')
+    const noText = exportContentOptions({ canExportHandwriting: true, hasText: false, bulk: true })
+    expect(noText[1].detail).toBe('None of the selected books have text highlights.')
+  })
+
+  it('says no books can be exported while no option is open', () => {
+    expect(bulkExportDescription([{ contentId: 'a' }], null)).toBe('No books can be exported yet.')
+  })
+})
