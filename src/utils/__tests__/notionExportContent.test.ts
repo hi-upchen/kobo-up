@@ -3,12 +3,14 @@
  * The filter, title, option states and bulk counts are pure, so no mocks are needed.
  */
 import {
+  booksHaveHandwriting,
   bulkExportDescription,
   countBulkExport,
   defaultExportContent,
   exportContentOptions,
   exportPageTitle,
   filterChaptersForExport,
+  handwritingLocked,
   hasHandwritingNotes,
   singleBookOptionDetails,
 } from '../notionExportContent'
@@ -92,10 +94,18 @@ describe('exportPageTitle', () => {
   })
 })
 
-describe('defaultExportContent', () => {
-  it('is Everything with Pro and Text highlights only without it', () => {
-    expect(defaultExportContent(true)).toBe('all')
-    expect(defaultExportContent(false)).toBe('text')
+describe('handwritingLocked and defaultExportContent', () => {
+  it('locks handwriting only for a free user with handwriting present', () => {
+    expect(handwritingLocked(true, true)).toBe(false)
+    expect(handwritingLocked(true, false)).toBe(false)
+    expect(handwritingLocked(false, true)).toBe(true)
+    expect(handwritingLocked(false, false)).toBe(false)
+    expect(handwritingLocked(false)).toBe(true)
+  })
+
+  it('is Everything unless the handwriting options are locked', () => {
+    expect(defaultExportContent(false)).toBe('all')
+    expect(defaultExportContent(true)).toBe('text')
   })
 })
 
@@ -127,8 +137,12 @@ describe('exportContentOptions', () => {
     })
   })
 
-  it('shows the Pro lock before the no-handwriting state for free users', () => {
-    expect(states(exportContentOptions({ canExportHandwriting: false, hasHandwriting: false })).handwriting).toBe('pro')
+  it('opens Everything for a free user with no handwriting and disables Handwritten notes only', () => {
+    expect(states(exportContentOptions({ canExportHandwriting: false, hasHandwriting: false }))).toEqual({
+      all: 'available',
+      text: 'available',
+      handwriting: 'no_handwriting',
+    })
   })
 
   it('gives each closed option the reason as its sub-label', () => {
@@ -227,5 +241,13 @@ describe('hasHandwritingNotes', () => {
   it('finds handwriting in any chapter', () => {
     expect(hasHandwritingNotes(walden)).toBe(true)
     expect(hasHandwritingNotes([chapter('A', [note('t1')])])).toBe(false)
+  })
+})
+
+describe('booksHaveHandwriting', () => {
+  it('is false only when every book counts no handwriting', () => {
+    expect(booksHaveHandwriting([{ contentId: 'a', totalHandwriting: 0 }, { contentId: 'b', totalHandwriting: 0 }])).toBe(false)
+    expect(booksHaveHandwriting([{ contentId: 'a', totalHandwriting: 0 }, { contentId: 'b', totalHandwriting: 2 }])).toBe(true)
+    expect(booksHaveHandwriting([{ contentId: 'a' }])).toBe(true)
   })
 })

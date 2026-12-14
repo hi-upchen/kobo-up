@@ -52,14 +52,21 @@ export function exportPageTitle(bookTitle: string, content: NotionExportContent)
   return bookTitle + MODES[content].titleSuffix
 }
 
-/** Pro users start with everything. Free users start with the only option open to them. */
-export function defaultExportContent(canExportHandwriting: boolean): NotionExportContent {
-  return canExportHandwriting ? 'all' : 'text'
+/**
+ * True when the handwriting options need Pro.
+ * A free user with no handwriting to export has nothing to lock, so Everything stays open.
+ */
+export function handwritingLocked(canExportHandwriting: boolean, hasHandwriting = true): boolean {
+  return !canExportHandwriting && hasHandwriting
+}
+
+/** Everything is the default. With the handwriting options locked, text is the only open choice. */
+export function defaultExportContent(locked: boolean): NotionExportContent {
+  return locked ? 'text' : 'all'
 }
 
 /**
  * Returns the three options in display order, each with its state and sub-label.
- * The Pro lock wins over the no-handwriting state. A free user sees why the option is closed first.
  * `details` gives the sub-labels of open options. The bulk sub-labels are the default.
  */
 export function exportContentOptions({
@@ -72,7 +79,7 @@ export function exportContentOptions({
   details?: Record<NotionExportContent, string>
 }): ExportContentOption[] {
   return (Object.keys(MODES) as NotionExportContent[]).map((id) => {
-    if (id !== 'text' && !canExportHandwriting) {
+    if (id !== 'text' && handwritingLocked(canExportHandwriting, hasHandwriting)) {
       return { id, label: MODES[id].label, state: 'pro', detail: 'Upgrade to export handwriting.' }
     }
     if (id === 'handwriting' && !hasHandwriting) {
@@ -117,6 +124,11 @@ export function countBulkExport(books: IBook[], content: NotionExportContent): {
     if ((content === 'text' ? text : handwriting) === 0) skipped++
   }
   return { exported: books.length - skipped, skipped }
+}
+
+/** True when any book may hold handwriting. A book with an unknown count counts as having some. */
+export function booksHaveHandwriting(books: IBook[]): boolean {
+  return countBulkExport(books, 'handwriting').exported > 0
 }
 
 /** Dialog description for a bulk export, with how many books are exported and skipped. */

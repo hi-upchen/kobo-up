@@ -30,7 +30,12 @@ import { runBulkNotionExport, type BulkExportSummary } from '@/services/notionBu
 import { useHasProLicense } from '@/lib/pro/licenseClient'
 import { canExportHandwriting } from '@/lib/pro/limits'
 import { pushToDataLayer } from '@/utils/gtm'
-import { bulkExportDescription, type NotionExportContent } from '@/utils/notionExportContent'
+import {
+  booksHaveHandwriting,
+  bulkExportDescription,
+  hasHandwritingNotes,
+  type NotionExportContent,
+} from '@/utils/notionExportContent'
 import { DonationCard } from '@/components/DonationCard'
 import { NotionPagePicker } from '@/components/NotionPagePicker'
 import { Dialog, DialogTitle, DialogDescription, DialogBody, DialogActions } from '@/components/dialog'
@@ -170,8 +175,12 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       const summary = await runBulkNotionExport(books, parentPageId, () => cancelRequestedRef.current, {
         loadChapters: (contentId) => KoboService.loadBookChaptersWithNotes(contentId),
+        // A free user may pick Everything when the library counts show no handwriting.
+        // The counts can differ from the loaded chapters, so a book with handwriting exports as text only.
         exportBook: (book, chapters, pageId, onProgress) =>
-          exportBookToNotion(book, chapters, pageId, onProgress, { content }),
+          exportBookToNotion(book, chapters, pageId, onProgress, {
+            content: !handwritingAllowed && hasHandwritingNotes(chapters) ? 'text' : content,
+          }),
         onBookStart: (book) => {
           setBookStatuses((prev) =>
             prev.map((s) => (s.contentId === book.contentId ? { ...s, state: 'exporting' } : s))
@@ -203,7 +212,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       setStep({ name: 'summary', summary })
     },
-    [books, scope]
+    [books, scope, handwritingAllowed]
   )
 
   const handleCancel = () => {
@@ -224,6 +233,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         pages={step.pages}
         description={(content) => bulkExportDescription(books, content)}
         canExportHandwriting={handwritingAllowed}
+        hasHandwriting={booksHaveHandwriting(books)}
         onSelect={handleStartExport}
         onCancel={onClose}
       />

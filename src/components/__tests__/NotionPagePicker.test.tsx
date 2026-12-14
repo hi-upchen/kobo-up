@@ -114,4 +114,26 @@ describe('NotionPagePicker what to export', () => {
     await click(Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Reading Notes')!)
     expect(onSelect).toHaveBeenCalledWith('page-1', 'text')
   })
+
+  it('opens Everything by default for a free user with no handwriting', async () => {
+    await renderPicker({ canExportHandwriting: false, hasHandwriting: false })
+    expect(checked()).toEqual(['Everything'])
+    expect(document.body.textContent).not.toContain('PRO')
+    expect(option('Handwritten notes only').disabled).toBe(true)
+    expect(option('Handwritten notes only').textContent).toContain('This book has no handwritten notes.')
+
+    await click(option('Text highlights only'))
+    expect(checked()).toEqual(['Text highlights only'])
+    await click(option('Everything'))
+    expect(document.body.textContent).not.toContain('Handwritten-note export is a Pro feature')
+
+    await click(Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Reading Notes')!)
+    expect(onSelect).toHaveBeenCalledWith('page-1', 'all')
+  })
+
+  it('keeps Everything when the licence ends and there is no handwriting', async () => {
+    await renderPicker({ canExportHandwriting: true, hasHandwriting: false })
+    await renderPicker({ canExportHandwriting: false, hasHandwriting: false })
+    expect(checked()).toEqual(['Everything'])
+  })
 })

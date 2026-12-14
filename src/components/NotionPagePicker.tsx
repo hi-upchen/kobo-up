@@ -18,6 +18,7 @@ import type { NotionPage } from '@/services/notionExportService'
 import {
   defaultExportContent,
   exportContentOptions,
+  handwritingLocked,
   type NotionExportContent,
 } from '@/utils/notionExportContent'
 
@@ -28,9 +29,9 @@ interface NotionPagePickerProps {
   description: string | ((content: NotionExportContent) => string)
   /** Sub-label for each open option. The bulk sub-labels are the default. */
   optionDetails?: Record<NotionExportContent, string>
-  /** False for free users once Pro limits are active. The two handwriting options then open the upgrade dialog. */
+  /** False for free users once Pro limits are active. With handwriting present, the two handwriting options then open the upgrade dialog. */
   canExportHandwriting: boolean
-  /** False when the book has no handwriting. Handwritten notes only is then disabled. */
+  /** False when there is no handwriting. Handwritten notes only is then disabled, and Everything needs no Pro. */
   hasHandwriting?: boolean
   onSelect: (pageId: string, content: NotionExportContent) => void
   onCancel: () => void
@@ -51,10 +52,11 @@ export function NotionPagePicker({
   onCancel,
 }: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
-  const [chosen, setContent] = useState(() => defaultExportContent(canExportHandwriting))
+  const locked = handwritingLocked(canExportHandwriting, hasHandwriting)
+  const [chosen, setContent] = useState(() => defaultExportContent(locked))
   // The licence can change while the dialog is open, e.g. a revoked key or one removed in another tab.
-  // Without it only text may be exported, so the shown choice and the exported choice both fall back to text.
-  const content: NotionExportContent = canExportHandwriting ? chosen : 'text'
+  // Once the handwriting options lock, the shown choice and the exported choice both fall back to text.
+  const content: NotionExportContent = locked ? 'text' : chosen
   const [upgradeShown, setUpgradeShown] = useState(false)
   const options = exportContentOptions({ canExportHandwriting, hasHandwriting, details: optionDetails })
 

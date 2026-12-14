@@ -1,0 +1,151 @@
+/**
+ * @jest-environment jsdom
+ */
+/**
+ * Proves the bulk Notion export passes the "What to export" choice to each book's export.
+ * A free user may pick Everything when the library counts show no handwriting.
+ * A book whose loaded chapters still hold handwriting then exports as text only.
+ *
+ * The real modal and bulk loop run. The Notion calls, book chapters and licence are mocked.
+ */
+import { act } from 'react-dom/test-utils'
+import { createRoot, type Root } from 'react-dom/client'
+import type { IBook, IBookChapter, IBookHighlightNAnnotation } from '@/types/kobo'
+import { NotionBulkExportModal } from '../NotionBulkExportModal'
+import { exportBookToNotion } from '@/services/notionExportService'
+import { KoboService } from '@/services/koboService'
+import { useHasProLicense } from '@/lib/pro/licenseClient'
+
+jest.mock('@/services/notionExportService', () => ({
+  ...jest.requireActual('@/services/notionExportService'),
+  checkNotionConnection: jest.fn(async () => ({ connected: true })),
+  fetchNotionPages: jest.fn(async () => [{ id: 'page-1', title: 'Reading Notes', lastEdited: '' }]),
+  exportBookToNotion: jest.fn(async () => ({ success: true, pageUrl: 'https://www.notion.so/x' })),
+}))
+jest.mock('@/services/koboService', () => ({
+  KoboService: { loadBookChaptersWithNotes: jest.fn() },
+}))
+jest.mock('@/lib/pro/licenseClient', () => ({ useHasProLicense: jest.fn() }))
+// Pro limits are in force, whatever the test clock says.
+jest.mock('@/lib/pro/limits', () => ({
+  ...jest.requireActual('@/lib/pro/limits'),
+  canExportHandwriting: (hasProLicense: boolean) => hasProLicense,
+}))
+jest.mock('@/components/LicenseEntry', () => ({ LicenseEntry: () => null }))
+jest.mock('@/components/DonationCard', () => ({ DonationCard: () => null }))
+
+const note = (bookmarkId: string, type: string): IBookHighlightNAnnotation => ({
+  annotation: null,
+  bookmarkId,
+  startContainerPath: '',
+  startOffset: 0,
+  chapterProgress: 0,
+  contentId: 'ch-1',
+  dateCreated: '',
+  hidden: 'false',
+  text: type === 'markup' ? '' : `Text ${bookmarkId}`,
+  type,
+  volumeId: 'book-1',
+})
+
+const chapters = (notes: IBookHighlightNAnnotation[]): IBookChapter[] => [
+  {
+    contentId: 'ch-1',
+    contentType: 899,
+    bookId: 'book-1',
+    bookTitle: 'Walden',
+    title: 'Economy',
+    chapterIdBookmarked: 'ch-1',
+    volumeIndex: 0,
+    depth: 1,
+    notes,
+  },
+]
+
+const book = (totalHandwriting: number): IBook => ({
+  contentId: 'book-1',
+  bookTitle: 'Walden',
+  totalHighlights: 1 + totalHandwriting,
+  totalNotes: 0,
+  totalHandwriting,
+})
+
+const option = (label: string) =>
+  Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find((b) =>
+    b.textContent?.startsWith(label)
+  )!
+const pageButton = () =>
+  Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Reading Notes')!
+
+describe('NotionBulkExportModal content choice', () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  async function click(el: Element) {
+    await act(async () => {
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+  }
+  async function renderModal(books: IBook[]) {
+    await act(async () => {
+      root.render(<NotionBulkExportModal books={books} scope="all_books" onClose={() => {}} />)
+    })
+  }
+  const exportedContent = () => (exportBookToNotion as jest.Mock).mock.calls.map((call) => call[4])
+
+  beforeEach(() => {
+    window.dataLayer = []
+    ;(exportBookToNotion as jest.Mock).mockClear()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('sends the chosen content to each book export', async () => {
+    ;(useHasProLicense as jest.Mock).mockReturnValue(true)
+    ;(KoboService.loadBookChaptersWithNotes as jest.Mock).mockResolvedValue(chapters([note('h1', 'markup')]))
+    await renderModal([book(1)])
+
+    await click(option('Handwritten notes only'))
+    await click(pageButton())
+
+    expect(exportedContent()).toEqual([{ content: 'handwriting' }])
+  })
+
+  it('lets a free user export Everything when no book has handwriting', async () => {
+    ;(useHasProLicense as jest.Mock).mockReturnValue(false)
+    ;(KoboService.loadBookChaptersWithNotes as jest.Mock).mockResolvedValue(chapters([note('t1', 'highlight')]))
+    await renderModal([book(0)])
+
+    expect(option('Everything').getAttribute('aria-checked')).toBe('true')
+    expect(document.body.textContent).not.toContain('PRO')
+    await click(pageButton())
+
+    expect(exportedContent()).toEqual([{ content: 'all' }])
+  })
+
+  it('exports text only for a free user when the loaded chapters hold handwriting the counts missed', async () => {
+    ;(useHasProLicense as jest.Mock).mockReturnValue(false)
+    ;(KoboService.loadBookChaptersWithNotes as jest.Mock).mockResolvedValue(
+      chapters([note('t1', 'highlight'), note('h1', 'markup')])
+    )
+    await renderModal([book(0)])
+
+    await click(pageButton())
+
+    expect(exportedContent()).toEqual([{ content: 'text' }])
+  })
+
+  it('keeps the Pro lock for a free user when a book has handwriting', async () => {
+    ;(useHasProLicense as jest.Mock).mockReturnValue(false)
+    await renderModal([book(0), book(2)])
+
+    expect(option('Text highlights only').getAttribute('aria-checked')).toBe('true')
+    expect(option('Everything').textContent).toContain('PRO')
+    expect(option('Handwritten notes only').textContent).toContain('PRO')
+  })
+})
