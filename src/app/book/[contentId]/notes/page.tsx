@@ -11,9 +11,10 @@ import {
 import { KoboService } from '@/services/koboService';
 import { exportBookToNotion, fetchNotionPages, NotionPage, NotionReauthRequiredError } from '@/services/notionExportService';
 import { pushToDataLayer } from '@/utils/gtm';
-import { UpgradeDialog } from '@/components/UpgradeDialog';
 import { useHasProLicense } from '@/lib/pro/licenseClient';
 import { canExportHandwriting } from '@/lib/pro/limits';
+import { NotionPagePicker } from '@/components/NotionPagePicker';
+import { hasHandwritingNotes, hasTextNotes, singleBookOptionDetails, type NotionExportContent } from '@/utils/notionExportContent';
 
 import { DonationCard } from '@/components/DonationCard'
 import { ExportFeedbackQuestion } from '@/components/ExportFeedbackQuestion'
@@ -34,7 +35,6 @@ interface PagePickerState {
   pages: NotionPage[]
   book: IBook
   chapters: IBookChapter[]
-  includeHandwriting: boolean
 }
 
 function NotesPageContent() {
@@ -56,10 +56,7 @@ function NotesPageContent() {
   const [isExportingNotion, setIsExportingNotion] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [pagePicker, setPagePicker] = useState<PagePickerState | null>(null);
-  const [pageSearch, setPageSearch] = useState('');
   const hasProLicense = useHasProLicense();
-  /** Set when a free user tries to send handwritten annotations to Notion. */
-  const [handwritingPrompt, setHandwritingPrompt] = useState<{ book: IBook; chapters: IBookChapter[] } | null>(null);
 
   const hasHandledRedirect = useRef(false);
 
@@ -240,16 +237,9 @@ function NotesPageContent() {
     maybeShowPostExportDonation();
   };
 
-  const handleExportNotion = useCallback(async (book: IBook, chapters: IBookChapter[], includeHandwriting = true) => {
+  // Handwriting export is Pro. The page dialog shows the Pro options, so no prompt runs before it.
+  const handleExportNotion = useCallback(async (book: IBook, chapters: IBookChapter[]) => {
     if (isExportingNotion) return;
-
-    // Handwritten-annotation export is Pro. Free users see an upgrade prompt,
-    // with the option to export the text without the handwriting.
-    const hasHandwriting = chapters.some(c => c.notes.some(n => n.type === 'markup'));
-    if (includeHandwriting && hasHandwriting && !canExportHandwriting(hasProLicense)) {
-      setHandwritingPrompt({ book, chapters });
-      return;
-    }
 
     setToast({ type: 'loading', message: 'Loading Notion pages...' });
 
@@ -263,7 +253,7 @@ function NotesPageContent() {
       }
 
       // Show page picker
-      setPagePicker({ pages, book, chapters, includeHandwriting });
+      setPagePicker({ pages, book, chapters });
     } catch (error) {
       console.error('Notion pages error:', error);
       if (error instanceof NotionReauthRequiredError) {
@@ -276,7 +266,7 @@ function NotesPageContent() {
       }
       setToast({ type: 'error', message: 'Failed to load Notion pages.' });
     }
-  }, [isExportingNotion, hasProLicense]);
+  }, [isExportingNotion]);
 
   /**
    * Sends the currently picked book to the chosen Notion page and reports
@@ -286,10 +276,11 @@ function NotesPageContent() {
    * downstream in GA4.
    *
    * @param parentPageId - Notion page ID the export will be created under.
+   * @param content - What to export. With nothing matching, the export service returns a message and calls no API.
    */
-  const startNotionExport = useCallback(async (parentPageId: string) => {
+  const startNotionExport = useCallback(async (parentPageId: string, content: NotionExportContent) => {
     if (!pagePicker) return;
-    const { book, chapters, includeHandwriting } = pagePicker;
+    const { book, chapters } = pagePicker;
     setPagePicker(null);
 
     setIsExportingNotion(true);
@@ -299,7 +290,7 @@ function NotesPageContent() {
       const result = await exportBookToNotion(book, chapters, parentPageId, (stage, current, total) => {
         const count = total > 1 ? ` (${current}/${total})` : '';
         setToast({ type: 'loading', message: `${stage}${count}` });
-      }, { includeHandwriting });
+      }, { content });
 
       if (result.success) {
         pushToDataLayer({ event: 'notion_export_complete', format: 'notion', scope: 'single_book' });
@@ -366,63 +357,19 @@ function NotesPageContent() {
         onDisconnectNotion={handleDisconnectNotion}
       />
 
-      {pagePicker && (() => {
-        const filtered = pageSearch
-          ? pagePicker.pages.filter(p => p.title.toLowerCase().includes(pageSearch.toLowerCase()))
-          : pagePicker.pages;
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-            <div className="mx-4 w-full max-w-md rounded-xl bg-white dark:bg-zinc-800 p-6 shadow-2xl text-zinc-900 dark:text-white">
-              <h3 className="text-base font-semibold mb-1">Choose a Notion page</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-3">Your book will be exported as a sub-page under the selected page.</p>
-              <input
-                type="text"
-                placeholder="Search pages..."
-                value={pageSearch}
-                onChange={(e) => setPageSearch(e.target.value)}
-                className="w-full rounded-lg bg-zinc-100 dark:bg-zinc-700 px-3 py-2 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-500 mb-3"
-                autoFocus
-              />
-              <div className="max-h-64 overflow-y-auto space-y-1">
-                {filtered.map((page) => (
-                  <button
-                    key={page.id}
-                    onClick={() => { setPageSearch(''); startNotionExport(page.id); }}
-                    className="w-full text-left rounded-lg px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition flex items-center gap-2"
-                  >
-                    <svg className="h-4 w-4 text-zinc-400 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
-                    </svg>
-                    <span className="text-sm truncate">{page.title}</span>
-                  </button>
-                ))}
-                {filtered.length === 0 && (
-                  <p className="text-sm text-zinc-500 text-center py-4">No pages found</p>
-                )}
-              </div>
-              <button
-                onClick={() => { setPageSearch(''); setPagePicker(null); }}
-                className="mt-4 w-full text-sm text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        );
-      })()}
-
-      <UpgradeDialog
-        limit={handwritingPrompt ? 'handwriting' : null}
-        onClose={() => setHandwritingPrompt(null)}
-        alternative={{
-          label: 'Export without handwriting',
-          onClick: () => {
-            const pending = handwritingPrompt;
-            setHandwritingPrompt(null);
-            if (pending) handleExportNotion(pending.book, pending.chapters, false);
-          },
-        }}
-      />
+      {pagePicker && (
+        <NotionPagePicker
+          isOpen
+          pages={pagePicker.pages}
+          description={`“${pagePicker.book.bookTitle ?? pagePicker.book.title ?? 'Untitled'}” will be exported as a sub-page under the page you choose.`}
+          optionDetails={singleBookOptionDetails(pagePicker.chapters)}
+          canExportHandwriting={canExportHandwriting(hasProLicense)}
+          hasHandwriting={hasHandwritingNotes(pagePicker.chapters)}
+          hasText={hasTextNotes(pagePicker.chapters)}
+          onSelect={startNotionExport}
+          onCancel={() => setPagePicker(null)}
+        />
+      )}
 
       {toast && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">

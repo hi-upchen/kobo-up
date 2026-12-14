@@ -2,6 +2,16 @@ import type { IBook, IBookChapter } from '@/types/kobo'
 import { getMarkupFilesByIds } from '@/services/markupService'
 import { compositeMarkupImage } from '@/utils/imageCompositor'
 import { concurrentMap } from '@/utils/concurrentMap'
+import {
+  exportPageTitle,
+  filterChaptersForExport,
+  isHandwriting,
+  nothingToExportMessage,
+  type NotionExportContent,
+} from '@/utils/notionExportContent'
+
+/** Error code for a book with nothing to export in the chosen mode. The bulk export skips such a book. */
+export const NOTHING_TO_EXPORT = 'nothing_to_export'
 
 export interface NotionConnectionStatus {
   connected: boolean
@@ -141,25 +151,26 @@ async function uploadImageToNotion(blob: Blob, filename: string): Promise<string
 /**
  * Export a book (with chapters and markup images) to a Notion page.
  * Images are uploaded individually first, then bookData is sent as JSON.
- * Pass `includeHandwriting: false` to leave handwritten annotations out (Pro only).
+ *
+ * `content` picks what goes on the page. It defaults to everything.
+ * The filter runs here, before any upload, so the server only sees what it builds.
+ * A filtered book with no notes left returns `nothing_to_export` and calls no API.
  */
 export async function exportBookToNotion(
   book: IBook,
-  chapters: IBookChapter[],
+  allChapters: IBookChapter[],
   parentPageId: string,
   onProgress?: (stage: string, current: number, total: number) => void,
-  options: { includeHandwriting?: boolean } = {}
+  options: { content?: NotionExportContent } = {}
 ): Promise<NotionExportResult> {
-  // 1. Collect all markup bookmarkIds. Without the handwriting permission
-  // the list stays empty, so the page gets a text placeholder per annotation.
-  const markupIds: string[] = []
-  for (const chapter of chapters) {
-    for (const note of chapter.notes) {
-      if (options.includeHandwriting !== false && note.type === 'markup') {
-        markupIds.push(note.bookmarkId)
-      }
-    }
+  const content = options.content ?? 'all'
+  const chapters = filterChaptersForExport(allChapters, content)
+  if (content !== 'all' && chapters.length === 0) {
+    return { success: false, error: nothingToExportMessage(content), errorCode: NOTHING_TO_EXPORT }
   }
+
+  // 1. Collect all markup bookmarkIds.
+  const markupIds = chapters.flatMap((chapter) => chapter.notes.filter(isHandwriting).map((note) => note.bookmarkId))
 
   // 2. Load markup files from IndexedDB
   onProgress?.('Loading annotations...', 0, 1)
@@ -217,7 +228,7 @@ export async function exportBookToNotion(
   onProgress?.('Sending to Notion...', 0, 1)
 
   const bookData = {
-    bookTitle: book.bookTitle ?? book.title ?? 'Untitled',
+    bookTitle: exportPageTitle(book.bookTitle ?? book.title ?? 'Untitled', content),
     author: book.author ?? 'Unknown',
     chapters,
     parentPageId,

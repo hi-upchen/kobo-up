@@ -20,6 +20,8 @@ export interface IBook {
   imageUrl?: string
   totalHighlights?: number
   totalNotes?: number
+  /** Handwritten (markup) notes. `totalHighlights` counts them too. */
+  totalHandwriting?: number
   annotation?: string
   bookmarkId?: string
   chapterProgress?: number

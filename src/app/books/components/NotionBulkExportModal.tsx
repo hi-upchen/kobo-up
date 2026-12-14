@@ -30,6 +30,14 @@ import { runBulkNotionExport, type BulkExportSummary } from '@/services/notionBu
 import { useHasProLicense } from '@/lib/pro/licenseClient'
 import { canExportHandwriting } from '@/lib/pro/limits'
 import { pushToDataLayer } from '@/utils/gtm'
+import {
+  booksHaveHandwriting,
+  booksHaveText,
+  bulkExportDescription,
+  handwritingLocked,
+  hasHandwritingNotes,
+  type NotionExportContent,
+} from '@/utils/notionExportContent'
 import { DonationCard } from '@/components/DonationCard'
 import { NotionPagePicker } from '@/components/NotionPagePicker'
 import { Dialog, DialogTitle, DialogDescription, DialogBody, DialogActions } from '@/components/dialog'
@@ -68,7 +76,7 @@ function LoadingSpinner() {
 
 export function NotionBulkExportModal({ books, scope, resumedAfterConnect = false, onClose }: NotionBulkExportModalProps) {
   const [step, setStep] = useState<Step>({ name: 'checking_connection' })
-  const includeHandwriting = canExportHandwriting(useHasProLicense())
+  const handwritingAllowed = canExportHandwriting(useHasProLicense())
   const [bookStatuses, setBookStatuses] = useState<BulkExportBookStatus[]>([])
   const [settledCount, setSettledCount] = useState(0)
   const [cancelRequested, setCancelRequested] = useState(false)
@@ -151,9 +159,10 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
    * once per book here instead of once per manual export.
    *
    * @param parentPageId - Notion page ID every book will be created under.
+   * @param content - What to export. A book with nothing matching is skipped.
    */
   const handleStartExport = useCallback(
-    async (parentPageId: string) => {
+    async (parentPageId: string, content: NotionExportContent) => {
       cancelRequestedRef.current = false
       setCancelRequested(false)
       setSettledCount(0)
@@ -168,9 +177,12 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       const summary = await runBulkNotionExport(books, parentPageId, () => cancelRequestedRef.current, {
         loadChapters: (contentId) => KoboService.loadBookChaptersWithNotes(contentId),
-        // Handwritten annotations are Pro. Without a license they are left out.
+        // A free user may pick Everything when the library counts show no handwriting.
+        // The counts can differ from the loaded chapters, so a book with handwriting exports as text only.
         exportBook: (book, chapters, pageId, onProgress) =>
-          exportBookToNotion(book, chapters, pageId, onProgress, { includeHandwriting }),
+          exportBookToNotion(book, chapters, pageId, onProgress, {
+            content: handwritingLocked(handwritingAllowed, hasHandwritingNotes(chapters)) ? 'text' : content,
+          }),
         onBookStart: (book) => {
           setBookStatuses((prev) =>
             prev.map((s) => (s.contentId === book.contentId ? { ...s, state: 'exporting' } : s))
@@ -202,7 +214,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       setStep({ name: 'summary', summary })
     },
-    [books, scope, includeHandwriting]
+    [books, scope, handwritingAllowed]
   )
 
   const handleCancel = () => {
@@ -221,7 +233,10 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
       <NotionPagePicker
         isOpen
         pages={step.pages}
-        description={`${books.length} book${books.length !== 1 ? 's' : ''} will be exported as sub-pages under the page you choose.${includeHandwriting ? '' : ' If a book has handwritten annotations, they are left out. Exporting them is a Pro feature.'}`}
+        description={(content) => bulkExportDescription(books, content)}
+        canExportHandwriting={handwritingAllowed}
+        hasHandwriting={booksHaveHandwriting(books)}
+        hasText={booksHaveText(books)}
         onSelect={handleStartExport}
         onCancel={onClose}
       />
@@ -297,6 +312,8 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         const { summary } = step
         const successCount = summary.outcomes.filter((o) => o.status === 'success').length
         const failedOutcomes = summary.outcomes.filter((o) => o.status === 'failed')
+        const skippedOutcomes = summary.outcomes.filter((o) => o.status === 'skipped')
+        const unexportedOutcomes = summary.outcomes.filter((o) => o.status !== 'success')
         const skippedCount = summary.skipped.length
 
         return (
@@ -304,6 +321,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
             <DialogDescription>
               {successCount} of {books.length} book{books.length !== 1 ? 's' : ''} exported successfully.
               {failedOutcomes.length > 0 && ` ${failedOutcomes.length} failed.`}
+              {skippedOutcomes.length > 0 && ` ${skippedOutcomes.length} skipped with nothing to export.`}
               {skippedCount > 0 && ` ${skippedCount} not attempted.`}
             </DialogDescription>
             <DialogBody>
@@ -319,12 +337,15 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
                   </button>
                 </div>
               )}
-              {failedOutcomes.length > 0 && (
+              {unexportedOutcomes.length > 0 && (
                 <ul className="space-y-1 mb-2">
-                  {failedOutcomes.map((outcome) => (
-                    <li key={outcome.contentId} className="text-sm text-red-600 dark:text-red-400">
+                  {unexportedOutcomes.map((outcome) => (
+                    <li
+                      key={outcome.contentId}
+                      className={`text-sm ${outcome.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-zinc-400'}`}
+                    >
                       <span className="font-medium text-gray-900 dark:text-zinc-100">{outcome.bookTitle}</span>
-                      {outcome.error ? `: ${outcome.error}` : ': Export failed.'}
+                      {outcome.status === 'skipped' ? `: Skipped. ${outcome.error}` : `: ${outcome.error ?? 'Export failed.'}`}
                     </li>
                   ))}
                 </ul>
