@@ -7,6 +7,7 @@ import {
   DEMO_MARKUP_JPG_PATH
 } from '../constants/demoConstants'
 import type { MarkupFile } from './markupService'
+import { countLibraryNotes } from '@/utils/notionExportContent'
 import { ErrorService } from './errorService'
 import { reportLayoutError } from '../utils/reportLayoutError'
 import {
@@ -220,12 +221,6 @@ export class KoboService {
           // Get highlights and notes for this book
           const highlightsAndNotes = await getHighlightNAnnotationList(this.database, book.contentId)
           
-          // Separate highlights from notes
-          const markups = highlightsAndNotes.filter(item => item.type === 'markup')
-          const textItems = highlightsAndNotes.filter(item => item.type !== 'markup')
-          const highlights = textItems.filter(item => item.annotation === null || item.annotation === '')
-          const notes = textItems.filter(item => item.annotation !== null && item.annotation !== '')
-          
           // Transform book to our interface
           const transformedBook: IBook = {
             contentId: book.contentId,
@@ -235,9 +230,8 @@ export class KoboService {
             isbn: book.isbn || undefined,
             dateCreated: book.releaseDate || undefined,
             lastRead: book.lastRead || undefined,
-            totalHighlights: highlights.length + markups.length,
-            totalNotes: notes.length,
-            totalHandwriting: markups.length
+            // One shared definition, so the bulk export pre-count reads these counts the same way.
+            ...countLibraryNotes(highlightsAndNotes)
           }
           
           booksWithCounts.push(transformedBook)

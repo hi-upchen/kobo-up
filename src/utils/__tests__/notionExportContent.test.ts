@@ -4,6 +4,8 @@
  */
 import {
   booksHaveHandwriting,
+  booksHaveText,
+  countLibraryNotes,
   bulkExportDescription,
   countBulkExport,
   defaultExportContent,
@@ -12,6 +14,7 @@ import {
   filterChaptersForExport,
   handwritingLocked,
   hasHandwritingNotes,
+  hasTextNotes,
   singleBookOptionDetails,
 } from '../notionExportContent'
 import type { IBook, IBookChapter, IBookHighlightNAnnotation } from '@/types/kobo'
@@ -103,9 +106,17 @@ describe('handwritingLocked and defaultExportContent', () => {
     expect(handwritingLocked(false)).toBe(true)
   })
 
-  it('is Everything unless the handwriting options are locked', () => {
-    expect(defaultExportContent(false)).toBe('all')
-    expect(defaultExportContent(true)).toBe('text')
+  const defaultFor = (args: Parameters<typeof exportContentOptions>[0]) => defaultExportContent(exportContentOptions(args))
+
+  it('is Everything when open, then text, and never handwriting only', () => {
+    expect(defaultFor({ canExportHandwriting: true })).toBe('all')
+    expect(defaultFor({ canExportHandwriting: false, hasHandwriting: false })).toBe('all')
+    expect(defaultFor({ canExportHandwriting: false, hasHandwriting: true })).toBe('text')
+    expect(defaultFor({ canExportHandwriting: true, hasText: false })).toBe('all')
+  })
+
+  it('is null for a free user with only handwriting', () => {
+    expect(defaultFor({ canExportHandwriting: false, hasHandwriting: true, hasText: false })).toBeNull()
   })
 })
 
@@ -249,5 +260,45 @@ describe('booksHaveHandwriting', () => {
     expect(booksHaveHandwriting([{ contentId: 'a', totalHandwriting: 0 }, { contentId: 'b', totalHandwriting: 0 }])).toBe(false)
     expect(booksHaveHandwriting([{ contentId: 'a', totalHandwriting: 0 }, { contentId: 'b', totalHandwriting: 2 }])).toBe(true)
     expect(booksHaveHandwriting([{ contentId: 'a' }])).toBe(true)
+  })
+})
+
+describe('a book with only handwriting', () => {
+  const states = (opts: ReturnType<typeof exportContentOptions>) => Object.fromEntries(opts.map((o) => [o.id, o.state]))
+
+  it('disables Text highlights only for Pro and keeps the other two open', () => {
+    const options = exportContentOptions({ canExportHandwriting: true, hasHandwriting: true, hasText: false })
+    expect(states(options)).toEqual({ all: 'available', text: 'no_text', handwriting: 'available' })
+    expect(options[1].detail).toBe('This book has no text highlights.')
+  })
+
+  it('disables Text highlights only for a free user and keeps the Pro lock on the other two', () => {
+    const options = exportContentOptions({ canExportHandwriting: false, hasHandwriting: true, hasText: false })
+    expect(states(options)).toEqual({ all: 'pro', text: 'no_text', handwriting: 'pro' })
+  })
+
+  it('finds no text in handwriting-only chapters', () => {
+    expect(hasTextNotes([chapter('A', [markup('h1')])])).toBe(false)
+    expect(hasTextNotes(walden)).toBe(true)
+  })
+
+  it('finds no text in a bulk selection of handwriting-only books, and counts unknown books as text', () => {
+    const hwOnly: IBook = { contentId: 'a', totalHighlights: 2, totalNotes: 0, totalHandwriting: 2 }
+    expect(booksHaveText([hwOnly])).toBe(false)
+    expect(booksHaveText([hwOnly, { contentId: 'b', totalHighlights: 0, totalNotes: 1, totalHandwriting: 0 }])).toBe(true)
+    expect(booksHaveText([hwOnly, { contentId: 'c' }])).toBe(true)
+  })
+})
+
+describe('countLibraryNotes', () => {
+  it('builds counts that the bulk pre-count reads back as the real text and handwriting numbers', () => {
+    const notes = [note('t1'), note('t2', { annotation: 'Typed' }), note('t3', { annotation: '' }), markup('h1'), markup('h2')]
+    const counts = countLibraryNotes(notes)
+    expect(counts).toEqual({ totalHighlights: 4, totalNotes: 1, totalHandwriting: 2 })
+
+    const book: IBook = { contentId: 'x', ...counts }
+    expect(countBulkExport([book], 'text')).toEqual({ exported: 1, skipped: 0 })
+    expect(countBulkExport([{ contentId: 'y', ...countLibraryNotes([markup('h1')]) }], 'text')).toEqual({ exported: 0, skipped: 1 })
+    expect(countBulkExport([{ contentId: 'z', ...countLibraryNotes([note('t1')]) }], 'handwriting')).toEqual({ exported: 0, skipped: 1 })
   })
 })
