@@ -236,7 +236,8 @@ export class KoboService {
             dateCreated: book.releaseDate || undefined,
             lastRead: book.lastRead || undefined,
             totalHighlights: highlights.length + markups.length,
-            totalNotes: notes.length
+            totalNotes: notes.length,
+            totalHandwriting: markups.length
           }
           
           booksWithCounts.push(transformedBook)
