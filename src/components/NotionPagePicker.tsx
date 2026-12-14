@@ -51,7 +51,10 @@ export function NotionPagePicker({
   onCancel,
 }: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
-  const [content, setContent] = useState(() => defaultExportContent(canExportHandwriting))
+  const [chosen, setContent] = useState(() => defaultExportContent(canExportHandwriting))
+  // The licence can change while the dialog is open, e.g. a revoked key or one removed in another tab.
+  // Without it only text may be exported, so the shown choice and the exported choice both fall back to text.
+  const content: NotionExportContent = canExportHandwriting ? chosen : 'text'
   const [upgradeShown, setUpgradeShown] = useState(false)
   const options = exportContentOptions({ canExportHandwriting, hasHandwriting, details: optionDetails })
 

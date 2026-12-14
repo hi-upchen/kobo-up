@@ -103,4 +103,15 @@ describe('NotionPagePicker what to export', () => {
     await click(hw)
     expect(checked()).toEqual(['Everything'])
   })
+
+  it('exports text only when the licence turns invalid while the dialog is open', async () => {
+    await renderPicker({ canExportHandwriting: true })
+    expect(checked()).toEqual(['Everything'])
+
+    await renderPicker({ canExportHandwriting: false })
+    expect(checked()).toEqual(['Text highlights only'])
+
+    await click(Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Reading Notes')!)
+    expect(onSelect).toHaveBeenCalledWith('page-1', 'text')
+  })
 })
