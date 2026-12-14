@@ -91,9 +91,17 @@ describe('filterChaptersForExport', () => {
 
 describe('exportPageTitle', () => {
   it('adds a suffix with a spaced em dash for the filtered modes only', () => {
-    expect(exportPageTitle('Walden', 'all')).toBe('Walden')
-    expect(exportPageTitle('Walden', 'text')).toBe('Walden — Highlights')
-    expect(exportPageTitle('Walden', 'handwriting')).toBe('Walden — Handwriting')
+    expect(exportPageTitle('Walden', 'all', walden)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'text', walden)).toBe('Walden — Highlights')
+    expect(exportPageTitle('Walden', 'handwriting', walden)).toBe('Walden — Handwriting')
+  })
+
+  it('keeps the plain title when the choice leaves nothing of this book out', () => {
+    const textOnly = [chapter('A', [note('t1', { annotation: 'Typed' })])]
+    const handwritingOnly = [chapter('A', [markup('h1')])]
+    expect(exportPageTitle('Walden', 'text', textOnly)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'handwriting', handwritingOnly)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'all', textOnly)).toBe('Walden')
   })
 })
 

@@ -228,7 +228,7 @@ export async function exportBookToNotion(
   onProgress?.('Sending to Notion...', 0, 1)
 
   const bookData = {
-    bookTitle: exportPageTitle(book.bookTitle ?? book.title ?? 'Untitled', content),
+    bookTitle: exportPageTitle(book.bookTitle ?? book.title ?? 'Untitled', content, allChapters),
     author: book.author ?? 'Unknown',
     chapters,
     parentPageId,

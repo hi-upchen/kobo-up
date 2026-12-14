@@ -9,6 +9,7 @@
  * `exportBookToNotion` skips the IndexedDB/image-compositing steps entirely
  * and only exercises the fetch-driven parts of the flow being tested here.
  */
+import { runBulkNotionExport } from '../notionBulkExportService'
 import {
   fetchNotionPages,
   exportBookToNotion,
@@ -250,5 +251,32 @@ describe('exportBookToNotion content choice', () => {
       error: 'This book has no handwritten notes to export.',
       errorCode: 'nothing_to_export',
     })
+  })
+
+  it('adds a suffix per book, only to books the choice leaves notes out of', async () => {
+    const fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () =>
+        makeStreamResponse(sseBody([{ stage: 'done', success: true, pageUrl: 'https://notion.so/x' }])) as unknown as Response
+      )
+    const chaptersByBook: Record<string, IBookChapter[]> = {
+      mixed: mixedChapters,
+      textOnly: [makeChapter({ notes: [note('t9', 'highlight', 'Typed')] })],
+    }
+    const books: IBook[] = [
+      { contentId: 'mixed', bookTitle: 'Mixed Book' },
+      { contentId: 'textOnly', bookTitle: 'Text Book' },
+    ]
+
+    // A free bulk run exports every book as text only.
+    await runBulkNotionExport(books, 'parent-page-id', () => false, {
+      loadChapters: async (contentId) => chaptersByBook[contentId],
+      exportBook: (book, chapters, pageId, onProgress) => exportBookToNotion(book, chapters, pageId, onProgress, { content: 'text' }),
+    })
+
+    const titles = fetchSpy.mock.calls
+      .filter(([url]: unknown[]) => url === '/api/notion/export')
+      .map(([, init]: unknown[]) => JSON.parse((init as RequestInit).body as string).bookTitle)
+    expect(titles).toEqual(['Mixed Book — Highlights', 'Text Book'])
   })
 })

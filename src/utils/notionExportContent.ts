@@ -42,9 +42,14 @@ export function filterChaptersForExport(chapters: IBookChapter[], content: Notio
     .filter((chapter) => chapter.notes.length > 0)
 }
 
-/** Notion page title. The two filtered modes get a suffix, so two exports of one book are easy to tell apart. */
-export function exportPageTitle(bookTitle: string, content: NotionExportContent): string {
-  return bookTitle + MODES[content].titleSuffix
+/**
+ * Notion page title for one book.
+ * A filtered mode adds a suffix only when it leaves notes of this book out.
+ * Otherwise the page equals an Everything export, so it keeps the plain title.
+ */
+export function exportPageTitle(bookTitle: string, content: NotionExportContent, chapters: IBookChapter[]): string {
+  const leavesOut = content === 'text' ? hasHandwritingNotes(chapters) : content === 'handwriting' && hasTextNotes(chapters)
+  return leavesOut ? bookTitle + MODES[content].titleSuffix : bookTitle
 }
 
 /**
