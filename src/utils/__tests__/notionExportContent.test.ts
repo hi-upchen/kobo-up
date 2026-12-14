@@ -91,9 +91,17 @@ describe('filterChaptersForExport', () => {
 
 describe('exportPageTitle', () => {
   it('adds a suffix with a spaced em dash for the filtered modes only', () => {
-    expect(exportPageTitle('Walden', 'all')).toBe('Walden')
-    expect(exportPageTitle('Walden', 'text')).toBe('Walden — Highlights')
-    expect(exportPageTitle('Walden', 'handwriting')).toBe('Walden — Handwriting')
+    expect(exportPageTitle('Walden', 'all', walden)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'text', walden)).toBe('Walden — Highlights')
+    expect(exportPageTitle('Walden', 'handwriting', walden)).toBe('Walden — Handwriting')
+  })
+
+  it('keeps the plain title when the choice leaves nothing of this book out', () => {
+    const textOnly = [chapter('A', [note('t1', { annotation: 'Typed' })])]
+    const handwritingOnly = [chapter('A', [markup('h1')])]
+    expect(exportPageTitle('Walden', 'text', textOnly)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'handwriting', handwritingOnly)).toBe('Walden')
+    expect(exportPageTitle('Walden', 'all', textOnly)).toBe('Walden')
   })
 })
 
@@ -300,5 +308,18 @@ describe('countLibraryNotes', () => {
     expect(countBulkExport([book], 'text')).toEqual({ exported: 1, skipped: 0 })
     expect(countBulkExport([{ contentId: 'y', ...countLibraryNotes([markup('h1')]) }], 'text')).toEqual({ exported: 0, skipped: 1 })
     expect(countBulkExport([{ contentId: 'z', ...countLibraryNotes([note('t1')]) }], 'handwriting')).toEqual({ exported: 0, skipped: 1 })
+  })
+})
+
+describe('bulk wording', () => {
+  it('speaks of the selected books for closed options in the bulk dialog', () => {
+    const noHandwriting = exportContentOptions({ canExportHandwriting: true, hasHandwriting: false, bulk: true })
+    expect(noHandwriting[2].detail).toBe('None of the selected books have handwritten notes.')
+    const noText = exportContentOptions({ canExportHandwriting: true, hasText: false, bulk: true })
+    expect(noText[1].detail).toBe('None of the selected books have text highlights.')
+  })
+
+  it('says no books can be exported while no option is open', () => {
+    expect(bulkExportDescription([{ contentId: 'a' }], null)).toBe('No books can be exported yet.')
   })
 })

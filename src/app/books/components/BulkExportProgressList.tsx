@@ -20,8 +20,8 @@ export interface BulkExportBookStatus {
   stageCurrent?: number
   /** Total item count for the current stage. Stages with a single logical step (e.g. "Sending to Notion...") report 1 here, which suppresses the counter since it would just say "0/1" or "1/1" for something that isn't really a countable list. */
   stageTotal?: number
-  /** Failure or skip reason, shown when `state` is `'failed'` or `'skipped'`. */
-  error?: string
+  /** Text at the end of a settled row: a failure or skip reason, "Not exported", or a remark on a success. */
+  detail?: string
 }
 
 interface BulkExportProgressListProps {
@@ -80,12 +80,12 @@ export function BulkExportProgressList({ books, settledCount, total }: BulkExpor
                 {book.stageTotal !== undefined && book.stageTotal > 1 && ` ${book.stageCurrent ?? 0}/${book.stageTotal}`}
               </span>
             )}
-            {(book.state === 'failed' || book.state === 'skipped') && book.error && (
+            {book.state !== 'exporting' && book.detail && (
               <span
                 className={`text-xs truncate max-w-[40%] ${book.state === 'failed' ? 'text-red-500 dark:text-red-400' : 'text-gray-400 dark:text-zinc-500'}`}
-                title={book.error}
+                title={book.detail}
               >
-                {book.error}
+                {book.detail}
               </span>
             )}
           </li>

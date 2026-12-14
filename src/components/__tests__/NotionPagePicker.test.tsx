@@ -10,11 +10,20 @@
 import { act } from 'react-dom/test-utils'
 import { createRoot, type Root } from 'react-dom/client'
 import { NotionPagePicker } from '../NotionPagePicker'
+import { useHasProLicense } from '@/lib/pro/licenseClient'
 import type { NotionExportContent } from '@/utils/notionExportContent'
 
 // The upgrade dialog reads the licence itself. Tests flip this to simulate a key activation.
+// Like the real hook, this one re-reads the licence on a storage event, e.g. a key added in another tab.
 let mockHasLicense = false
-jest.mock('@/lib/pro/licenseClient', () => ({ useHasProLicense: () => mockHasLicense }))
+jest.mock('@/lib/pro/licenseClient', () => {
+  const { useSyncExternalStore } = jest.requireActual('react')
+  const subscribe = (listener: () => void) => {
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
+  }
+  return { useHasProLicense: () => useSyncExternalStore(subscribe, () => mockHasLicense) }
+})
 jest.mock('@/components/LicenseEntry', () => ({ LicenseEntry: () => null }))
 
 const PAGES = [{ id: 'page-1', title: 'Reading Notes', lastEdited: '' }]
@@ -35,13 +44,18 @@ describe('NotionPagePicker what to export', () => {
   let root: Root
   let onSelect: jest.Mock
 
-  async function renderPicker(props: { canExportHandwriting: boolean; hasHandwriting?: boolean; hasText?: boolean }) {
+  async function renderPicker(props: {
+    canExportHandwriting: boolean
+    hasHandwriting?: boolean
+    hasText?: boolean
+    bulk?: boolean
+  }) {
     await act(async () => {
       root.render(
         <NotionPagePicker
           isOpen
           pages={PAGES}
-          description={(content: NotionExportContent) => `Description for ${content}`}
+          description={(content: NotionExportContent | null) => `Description for ${content}`}
           onSelect={onSelect}
           onCancel={() => {}}
           {...props}
@@ -194,5 +208,50 @@ describe('NotionPagePicker what to export', () => {
     await renderPicker({ canExportHandwriting: true, hasText: false })
     expect(checked()).toEqual(['Everything'])
     expect(option('Text highlights only').disabled).toBe(true)
+  })
+
+  it('forgets a Pro click once the upgrade dialog closes without a key, even if a key arrives later', async () => {
+    /** Passes the live licence down, as the real callers do. */
+    function LivePicker() {
+      return (
+        <NotionPagePicker
+          isOpen
+          pages={PAGES}
+          description="Description"
+          canExportHandwriting={useHasProLicense()}
+          onSelect={onSelect}
+          onCancel={() => {}}
+        />
+      )
+    }
+    await act(async () => {
+      root.render(<LivePicker />)
+    })
+    await click(option('Everything'))
+    await click(Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent === 'Close')!)
+    expect(upgradeOpen()).toBe(false)
+
+    // A key is added in another tab.
+    mockHasLicense = true
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'kobo_pro_license' }))
+    })
+
+    expect(option('Everything').textContent).not.toContain('PRO')
+    expect(checked()).toEqual(['Text highlights only'])
+    await click(pageRow())
+    expect(onSelect).toHaveBeenCalledWith('page-1', 'text')
+  })
+
+  it('uses the selected-books wording in the bulk dialog', async () => {
+    await renderPicker({ canExportHandwriting: true, hasHandwriting: false, bulk: true })
+    expect(option('Handwritten notes only').textContent).toContain('None of the selected books have handwritten notes.')
+
+    await renderPicker({ canExportHandwriting: true, hasText: false, bulk: true })
+    expect(option('Text highlights only').textContent).toContain('None of the selected books have text highlights.')
+
+    await renderPicker({ canExportHandwriting: false, hasText: false, bulk: true })
+    expect(document.body.textContent).toContain('The selected books have only handwritten notes. Exporting them needs Pro.')
+    expect(document.body.textContent).toContain('Description for null')
   })
 })

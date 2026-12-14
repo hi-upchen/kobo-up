@@ -33,7 +33,7 @@ describe('BulkExportProgressList', () => {
 
   const books: BulkExportBookStatus[] = [
     { contentId: 'a', bookTitle: 'Book A', state: 'success' },
-    { contentId: 'b', bookTitle: 'Book B', state: 'failed', error: 'Notion API error' },
+    { contentId: 'b', bookTitle: 'Book B', state: 'failed', detail: 'Notion API error' },
     { contentId: 'c', bookTitle: 'Book C', state: 'exporting', stage: 'Uploading images' },
     { contentId: 'd', bookTitle: 'Book D', state: 'pending' },
     { contentId: 'e', bookTitle: 'Book E', state: 'skipped' },
@@ -138,12 +138,29 @@ describe('BulkExportProgressList', () => {
 
   it('shows the reason next to a book skipped for having nothing to export', () => {
     const skipped: BulkExportBookStatus[] = [
-      { contentId: 'f', bookTitle: 'Book F', state: 'skipped', error: 'This book has no handwritten notes to export.' },
+      { contentId: 'f', bookTitle: 'Book F', state: 'skipped', detail: 'This book has no handwritten notes to export.' },
     ]
     act(() => {
       root.render(<BulkExportProgressList books={skipped} settledCount={1} total={1} />)
     })
 
     expect(container.querySelector('li')!.textContent).toContain('This book has no handwritten notes to export.')
+  })
+
+  it('shows "Not exported" for a book the run never reached, and the note on a book sent without handwriting', () => {
+    const rows: BulkExportBookStatus[] = [
+      { contentId: 'g', bookTitle: 'Book G', state: 'skipped', detail: 'Not exported' },
+      { contentId: 'h', bookTitle: 'Book H', state: 'success', detail: 'Exported without handwriting. Handwriting needs Pro.' },
+      { contentId: 'i', bookTitle: 'Book I', state: 'skipped', detail: 'This book has no text highlights to export.' },
+    ]
+    act(() => {
+      root.render(<BulkExportProgressList books={rows} settledCount={3} total={3} />)
+    })
+
+    const items = container.querySelectorAll('li')
+    expect(items[0].textContent).toContain('Not exported')
+    expect(items[1].textContent).toContain('Exported without handwriting. Handwriting needs Pro.')
+    expect(items[2].textContent).toContain('This book has no text highlights to export.')
+    expect(items[2].textContent).not.toContain('Not exported')
   })
 })

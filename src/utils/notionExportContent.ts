@@ -42,9 +42,15 @@ export function filterChaptersForExport(chapters: IBookChapter[], content: Notio
     .filter((chapter) => chapter.notes.length > 0)
 }
 
-/** Notion page title. The two filtered modes get a suffix, so two exports of one book are easy to tell apart. */
-export function exportPageTitle(bookTitle: string, content: NotionExportContent): string {
-  return bookTitle + MODES[content].titleSuffix
+/**
+ * Notion page title for one book.
+ * A filtered mode adds a suffix only when it leaves notes of this book out.
+ * Otherwise the page equals an Everything export, so it keeps the plain title.
+ */
+export function exportPageTitle(bookTitle: string, content: NotionExportContent, chapters: IBookChapter[]): string {
+  const noteCount = (list: IBookChapter[]) => list.reduce((sum, chapter) => sum + chapter.notes.length, 0)
+  const leavesOut = noteCount(filterChaptersForExport(chapters, content)) < noteCount(chapters)
+  return leavesOut ? bookTitle + MODES[content].titleSuffix : bookTitle
 }
 
 /**
@@ -64,23 +70,27 @@ export function exportContentOptions({
   canExportHandwriting,
   hasHandwriting = true,
   hasText = true,
+  bulk = false,
   details,
 }: {
   canExportHandwriting: boolean
   hasHandwriting?: boolean
   hasText?: boolean
+  /** True in the bulk dialog. The closed-option texts then speak of the selected books. */
+  bulk?: boolean
   details?: Record<NotionExportContent, string>
 }): ExportContentOption[] {
+  const text = closedOptionText(bulk)
   return (Object.keys(MODES) as NotionExportContent[]).map((id) => {
     const label = MODES[id].label
     if (id === 'text' && !hasText) {
-      return { id, label, state: 'no_text', detail: 'This book has no text highlights.' }
+      return { id, label, state: 'no_text', detail: text.noText }
     }
     if (id !== 'text' && handwritingLocked(canExportHandwriting, hasHandwriting)) {
       return { id, label, state: 'pro', detail: 'Upgrade to export handwriting.' }
     }
     if (id === 'handwriting' && !hasHandwriting) {
-      return { id, label, state: 'no_handwriting', detail: 'This book has no handwritten notes.' }
+      return { id, label, state: 'no_handwriting', detail: text.noHandwriting }
     }
     return { id, label, state: 'available', detail: details?.[id] ?? MODES[id].bulkDetail }
   })
@@ -95,8 +105,20 @@ export function defaultExportContent(options: ExportContentOption[]): NotionExpo
   return options.find((o) => o.state === 'available' && o.id !== 'handwriting')?.id ?? null
 }
 
-/** Shown in place of a choice when no option is open. */
-export const NOTHING_OPEN_MESSAGE = 'This book has only handwritten notes. Exporting them needs Pro.'
+/** Texts for closed options and for the line shown when no option is open. The bulk dialog speaks of the selected books. */
+export function closedOptionText(bulk: boolean): { noText: string; noHandwriting: string; nothingOpen: string } {
+  return bulk
+    ? {
+        noText: 'None of the selected books have text highlights.',
+        noHandwriting: 'None of the selected books have handwritten notes.',
+        nothingOpen: 'The selected books have only handwritten notes. Exporting them needs Pro.',
+      }
+    : {
+        noText: 'This book has no text highlights.',
+        noHandwriting: 'This book has no handwritten notes.',
+        nothingOpen: 'This book has only handwritten notes. Exporting them needs Pro.',
+      }
+}
 
 /** True when any chapter holds a handwritten note. */
 export function hasHandwritingNotes(chapters: IBookChapter[]): boolean {
@@ -163,8 +185,9 @@ export function booksHaveText(books: IBook[]): boolean {
   return countBulkExport(books, 'text').exported > 0
 }
 
-/** Dialog description for a bulk export, with how many books are exported and skipped. */
-export function bulkExportDescription(books: IBook[], content: NotionExportContent): string {
+/** Dialog description for a bulk export, with how many books are exported and skipped. Null content means no option is open. */
+export function bulkExportDescription(books: IBook[], content: NotionExportContent | null): string {
+  if (!content) return 'No books can be exported yet.'
   const { exported, skipped } = countBulkExport(books, content)
   const willExport = `${plural(exported, 'book')} will be exported`
   if (skipped === 0) return `${willExport} as sub-pages under the page you choose.`

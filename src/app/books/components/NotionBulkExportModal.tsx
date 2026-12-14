@@ -26,7 +26,11 @@ import {
   NotionReauthRequiredError,
   type NotionPage,
 } from '@/services/notionExportService'
-import { runBulkNotionExport, type BulkExportSummary } from '@/services/notionBulkExportService'
+import {
+  runBulkNotionExport,
+  type BulkExportBookOutcome,
+  type BulkExportSummary,
+} from '@/services/notionBulkExportService'
 import { useHasProLicense } from '@/lib/pro/licenseClient'
 import { canExportHandwriting } from '@/lib/pro/limits'
 import { pushToDataLayer } from '@/utils/gtm'
@@ -43,6 +47,8 @@ import { NotionPagePicker } from '@/components/NotionPagePicker'
 import { Dialog, DialogTitle, DialogDescription, DialogBody, DialogActions } from '@/components/dialog'
 import { BulkExportProgressList, type BulkExportBookStatus } from './BulkExportProgressList'
 import { type BulkExportScope, persistPendingBulkSelection, redirectToNotionAuth } from './notionBulkExportSelection'
+
+const EXPORTED_WITHOUT_HANDWRITING = 'Exported without handwriting. Handwriting needs Pro.'
 
 type Step =
   | { name: 'checking_connection' }
@@ -164,6 +170,12 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
   const handleStartExport = useCallback(
     async (parentPageId: string, content: NotionExportContent) => {
       cancelRequestedRef.current = false
+      // Books a free user's run sent as text only. Their rows and summary lines say so.
+      const exportedWithoutHandwriting = new Set<string>()
+      const detailFor = (outcome: BulkExportBookOutcome) =>
+        outcome.status === 'success' && exportedWithoutHandwriting.has(outcome.contentId)
+          ? EXPORTED_WITHOUT_HANDWRITING
+          : outcome.error
       setCancelRequested(false)
       setSettledCount(0)
       setBookStatuses(
@@ -179,10 +191,11 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         loadChapters: (contentId) => KoboService.loadBookChaptersWithNotes(contentId),
         // A free user may pick Everything when the library counts show no handwriting.
         // The counts can differ from the loaded chapters, so a book with handwriting exports as text only.
-        exportBook: (book, chapters, pageId, onProgress) =>
-          exportBookToNotion(book, chapters, pageId, onProgress, {
-            content: handwritingLocked(handwritingAllowed, hasHandwritingNotes(chapters)) ? 'text' : content,
-          }),
+        exportBook: (book, chapters, pageId, onProgress) => {
+          const withoutHandwriting = handwritingLocked(handwritingAllowed, hasHandwritingNotes(chapters))
+          if (withoutHandwriting) exportedWithoutHandwriting.add(book.contentId)
+          return exportBookToNotion(book, chapters, pageId, onProgress, { content: withoutHandwriting ? 'text' : content })
+        },
         onBookStart: (book) => {
           setBookStatuses((prev) =>
             prev.map((s) => (s.contentId === book.contentId ? { ...s, state: 'exporting' } : s))
@@ -198,7 +211,11 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         onBookSettled: (outcome) => {
           setSettledCount((c) => c + 1)
           setBookStatuses((prev) =>
-            prev.map((s) => (s.contentId === outcome.contentId ? { ...s, state: outcome.status, error: outcome.error } : s))
+            prev.map((s) =>
+              s.contentId === outcome.contentId
+                ? { ...s, state: outcome.status, detail: detailFor(outcome) }
+                : s
+            )
           )
           if (outcome.status === 'success') {
             pushToDataLayer({ event: 'notion_export_complete', format: 'notion', scope })
@@ -208,7 +225,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       if (summary.skipped.length > 0) {
         setBookStatuses((prev) =>
-          prev.map((s) => (summary.skipped.includes(s.contentId) ? { ...s, state: 'skipped' } : s))
+          prev.map((s) => (summary.skipped.includes(s.contentId) ? { ...s, state: 'skipped', detail: 'Not exported' } : s))
         )
       }
 
@@ -237,6 +254,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
         canExportHandwriting={handwritingAllowed}
         hasHandwriting={booksHaveHandwriting(books)}
         hasText={booksHaveText(books)}
+        bulk
         onSelect={handleStartExport}
         onCancel={onClose}
       />
@@ -310,11 +328,13 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
 
       {step.name === 'summary' && (() => {
         const { summary } = step
+        // The rows hold the remark for a book sent without handwriting.
+        const detailOf = (contentId: string) => bookStatuses.find((s) => s.contentId === contentId)?.detail
         const successCount = summary.outcomes.filter((o) => o.status === 'success').length
         const failedOutcomes = summary.outcomes.filter((o) => o.status === 'failed')
         const skippedOutcomes = summary.outcomes.filter((o) => o.status === 'skipped')
-        const unexportedOutcomes = summary.outcomes.filter((o) => o.status !== 'success')
-        const skippedCount = summary.skipped.length
+        const listedOutcomes = summary.outcomes.filter((o) => o.status !== 'success' || detailOf(o.contentId))
+        const notExportedCount = summary.skipped.length
 
         return (
           <>
@@ -322,7 +342,7 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
               {successCount} of {books.length} book{books.length !== 1 ? 's' : ''} exported successfully.
               {failedOutcomes.length > 0 && ` ${failedOutcomes.length} failed.`}
               {skippedOutcomes.length > 0 && ` ${skippedOutcomes.length} skipped with nothing to export.`}
-              {skippedCount > 0 && ` ${skippedCount} not attempted.`}
+              {notExportedCount > 0 && ` ${notExportedCount} not exported.`}
             </DialogDescription>
             <DialogBody>
               {summary.stopReason === 'reauth_required' && (
@@ -337,15 +357,19 @@ export function NotionBulkExportModal({ books, scope, resumedAfterConnect = fals
                   </button>
                 </div>
               )}
-              {unexportedOutcomes.length > 0 && (
+              {listedOutcomes.length > 0 && (
                 <ul className="space-y-1 mb-2">
-                  {unexportedOutcomes.map((outcome) => (
+                  {listedOutcomes.map((outcome) => (
                     <li
                       key={outcome.contentId}
                       className={`text-sm ${outcome.status === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-zinc-400'}`}
                     >
                       <span className="font-medium text-gray-900 dark:text-zinc-100">{outcome.bookTitle}</span>
-                      {outcome.status === 'skipped' ? `: Skipped. ${outcome.error}` : `: ${outcome.error ?? 'Export failed.'}`}
+                      {outcome.status === 'success'
+                        ? `: ${detailOf(outcome.contentId)}`
+                        : outcome.status === 'skipped'
+                          ? `: Skipped. ${outcome.error}`
+                          : `: ${outcome.error ?? 'Export failed.'}`}
                     </li>
                   ))}
                 </ul>
