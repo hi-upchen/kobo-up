@@ -57,40 +57,34 @@ export function NotionPagePicker({
   onCancel,
 }: NotionPagePickerProps) {
   const [search, setSearch] = useState('')
+  // The last clicked option, Pro options included.
   const [chosen, setChosen] = useState<NotionExportContent | null>(null)
-  // The last Pro option clicked by a free user. It is selected once a key unlocks it.
-  const [wantedPro, setWantedPro] = useState<NotionExportContent | null>(null)
   const [upgradeShown, setUpgradeShown] = useState(false)
   const options = exportContentOptions({ canExportHandwriting, hasHandwriting, hasText, details: optionDetails })
   // The choice follows the licence. A key can unlock a Pro option. A revoked key, or one removed in another tab, can lock it again.
-  // So the shown and exported choice is the first open one of: the wanted Pro option, the picked option, the default.
-  const isOpenOption = (id: NotionExportContent | null) => options.some((o) => o.id === id && o.state === 'available')
-  const content = [wantedPro, chosen].find(isOpenOption) ?? defaultExportContent(options)
+  // A locked choice falls back to the default. Text is then the only open option, and it is also the default.
+  const chosenIsOpen = options.some((o) => o.id === chosen && o.state === 'available')
+  const content = chosenIsOpen ? chosen : defaultExportContent(options)
 
   const filtered = search ? pages.filter((p) => p.title.toLowerCase().includes(search.toLowerCase())) : pages
 
   const handleClose = () => {
     setSearch('')
-    setWantedPro(null)
+    setChosen(null)
     onCancel()
   }
 
   const handleSelect = (pageId: string) => {
     if (!content) return
     setSearch('')
-    setWantedPro(null)
+    setChosen(null)
     onSelect(pageId, content)
   }
 
   const handleOptionClick = (id: NotionExportContent, state: ExportContentOptionState) => {
-    // A Pro option opens the upgrade dialog. It is selected only once a key unlocks it.
-    if (state === 'pro') {
-      setWantedPro(id)
-      setUpgradeShown(true)
-      return
-    }
-    setWantedPro(null)
     setChosen(id)
+    // A Pro option opens the upgrade dialog. It shows as selected once a key unlocks it.
+    if (state === 'pro') setUpgradeShown(true)
   }
 
   return (
