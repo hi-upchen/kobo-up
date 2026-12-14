@@ -11,7 +11,6 @@ import {
 import { KoboService } from '@/services/koboService';
 import { exportBookToNotion, fetchNotionPages, NotionPage, NotionReauthRequiredError } from '@/services/notionExportService';
 import { pushToDataLayer } from '@/utils/gtm';
-import { UpgradeDialog } from '@/components/UpgradeDialog';
 import { useHasProLicense } from '@/lib/pro/licenseClient';
 import { canExportHandwriting } from '@/lib/pro/limits';
 import { NotionPagePicker } from '@/components/NotionPagePicker';
@@ -60,8 +59,6 @@ function NotesPageContent() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [pagePicker, setPagePicker] = useState<PagePickerState | null>(null);
   const hasProLicense = useHasProLicense();
-  /** Set when a free user tries to send handwritten annotations to Notion. */
-  const [handwritingPrompt, setHandwritingPrompt] = useState<{ book: IBook; chapters: IBookChapter[] } | null>(null);
 
   const hasHandledRedirect = useRef(false);
 
@@ -242,15 +239,9 @@ function NotesPageContent() {
     maybeShowPostExportDonation();
   };
 
-  const handleExportNotion = useCallback(async (book: IBook, chapters: IBookChapter[], showProPrompt = true) => {
+  // Handwriting export is Pro. The page dialog shows the Pro options, so no prompt runs before it.
+  const handleExportNotion = useCallback(async (book: IBook, chapters: IBookChapter[]) => {
     if (isExportingNotion) return;
-
-    // Handwritten-annotation export is Pro. Free users see an upgrade prompt,
-    // with the option to go on to the page dialog and export the text.
-    if (showProPrompt && hasHandwritingNotes(chapters) && !canExportHandwriting(hasProLicense)) {
-      setHandwritingPrompt({ book, chapters });
-      return;
-    }
 
     setToast({ type: 'loading', message: 'Loading Notion pages...' });
 
@@ -283,7 +274,7 @@ function NotesPageContent() {
       }
       setToast({ type: 'error', message: 'Failed to load Notion pages.' });
     }
-  }, [isExportingNotion, hasProLicense]);
+  }, [isExportingNotion]);
 
   /**
    * Sends the currently picked book to the chosen Notion page and reports
@@ -386,19 +377,6 @@ function NotesPageContent() {
           onCancel={() => setPagePicker(null)}
         />
       )}
-
-      <UpgradeDialog
-        limit={handwritingPrompt ? 'handwriting' : null}
-        onClose={() => setHandwritingPrompt(null)}
-        alternative={{
-          label: 'Export without handwriting',
-          onClick: () => {
-            const pending = handwritingPrompt;
-            setHandwritingPrompt(null);
-            if (pending) handleExportNotion(pending.book, pending.chapters, false);
-          },
-        }}
-      />
 
       {toast && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
