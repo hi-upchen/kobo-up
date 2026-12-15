@@ -102,12 +102,19 @@ describe('fetchAccount', () => {
 })
 
 describe('other calls', () => {
-  it('posts the credential as JSON and reports success', async () => {
+  it('posts the credential as JSON and reports success or the server error name', async () => {
     const ok = deps(me({ ok: true }))
-    await expect(postGoogleCredential('tok', ok.d)).resolves.toBe(true)
+    await expect(postGoogleCredential('tok', ok.d)).resolves.toEqual({ ok: true })
     expect(ok.fetchImpl).toHaveBeenCalledWith('/api/auth/google', expect.objectContaining({ method: 'POST' }))
-    await expect(postGoogleCredential('tok', deps(me({}, 401)).d)).resolves.toBe(false)
-    await expect(postGoogleCredential('tok', deps(new Error('x')).d)).resolves.toBe(false)
+    await expect(postGoogleCredential('tok', deps(me({ error: 'nonce_mismatch' }, 401)).d)).resolves.toEqual({
+      ok: false,
+      error: 'nonce_mismatch',
+    })
+    await expect(postGoogleCredential('tok', deps(new Response('x', { status: 500 })).d)).resolves.toEqual({
+      ok: false,
+      error: null,
+    })
+    await expect(postGoogleCredential('tok', deps(new Error('x')).d)).resolves.toEqual({ ok: false, error: null })
   })
 
   it('reads the nonce and fails on a bad answer', async () => {

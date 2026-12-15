@@ -18,8 +18,14 @@ export interface VerifyGoogleIdTokenOptions {
   getKey?: JWTVerifyGetKey
 }
 
+export type GoogleTokenErrorCode = 'invalid_token' | 'nonce_mismatch'
+
 export class GoogleTokenError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** "nonce_mismatch" lets the caller ask the user to try again. Everything else is "invalid_token". */
+    public readonly code: GoogleTokenErrorCode = 'invalid_token',
+  ) {
     super(message)
     this.name = 'GoogleTokenError'
   }
@@ -69,7 +75,7 @@ export async function verifyGoogleIdToken(
 
   if (payload.email_verified !== true) throw new GoogleTokenError('Email is not verified')
   if (typeof payload.nonce !== 'string' || !sameString(payload.nonce, expectedNonce)) {
-    throw new GoogleTokenError('Nonce does not match')
+    throw new GoogleTokenError('Nonce does not match', 'nonce_mismatch')
   }
   if (typeof payload.sub !== 'string' || !payload.sub) throw new GoogleTokenError('Subject is missing')
   if (typeof payload.email !== 'string' || !payload.email) throw new GoogleTokenError('Email is missing')

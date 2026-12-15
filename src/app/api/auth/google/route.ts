@@ -3,10 +3,12 @@
  *
  * Takes the ID token from Google's sign-in button, verifies it, and sets the session cookie.
  * The body is { credential }. It needs a same-host Origin header and the nonce cookie.
- * Answers: 200 signed in, 400 bad body, 401 bad token or nonce, 403 wrong origin,
- * 503 missing configuration. Errors never echo the token.
+ * Answers: 200 signed in, 400 bad body, 401 bad token or nonce (error is invalid_token,
+ * nonce_missing or nonce_mismatch), 403 wrong origin, 503 missing configuration.
+ * The nonce cookie is cleared after every verified attempt, successful or not.
+ * Errors never echo the token.
  */
-import type { NextRequest } from 'next/server'
+import type { NextRequest, NextResponse } from 'next/server'
 import { sendAlert } from '@/lib/alert'
 import { GoogleTokenError, verifyGoogleIdToken } from '@/lib/auth/googleIdToken'
 import { createSessionValue, sessionCookieOptions } from '@/lib/auth/session'
@@ -62,8 +64,9 @@ export async function POST(request: NextRequest) {
   try {
     identity = await verifyGoogleIdToken(credential, { clientId, expectedNonce: nonce })
   } catch (err) {
-    if (err instanceof GoogleTokenError) return json({ error: 'invalid_token' }, 401)
-    throw err
+    if (!(err instanceof GoogleTokenError)) throw err
+    // The nonce is single-use. The browser fetches a new one before the next attempt.
+    return withNonceCleared(json({ error: err.code }, 401))
   }
 
   // The users row is a convenience. Sign-in must work while the database is down.
@@ -78,6 +81,10 @@ export async function POST(request: NextRequest) {
   const response = json({ ok: true })
   const value = createSessionValue(identity, SESSION_MAX_AGE_SECONDS, { secret, purpose: SESSION_PURPOSE })
   response.cookies.set(SESSION_COOKIE, value, sessionCookieOptions(SESSION_MAX_AGE_SECONDS, cookieSecure()))
+  return withNonceCleared(response)
+}
+
+function withNonceCleared(response: NextResponse): NextResponse {
   response.cookies.set(NONCE_COOKIE, '', sessionCookieOptions(0, cookieSecure()))
   return response
 }

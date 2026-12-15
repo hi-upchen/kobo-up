@@ -6,12 +6,15 @@
 
 const SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 const SCRIPT_LOAD_TIMEOUT_MS = 8000
+/** The server keeps a nonce for 10 minutes. The page renews it well before that. */
+const NONCE_MAX_AGE_MS = 8 * 60 * 1000
 
 type GoogleIdApi = NonNullable<Window['google']>['accounts']['id']
 type CredentialHandler = (idToken: string) => void
 
 let loading: Promise<void> | null = null
 let initializing: Promise<GoogleIdApi> | null = null
+let initializedAt = 0
 const handlers: CredentialHandler[] = []
 
 /**
@@ -34,6 +37,7 @@ export function isInAppBrowser(userAgent: string): boolean {
 
 /** Loads the Google script once per page. A failed or stalled load can be retried. */
 function loadGoogleIdentity(): Promise<void> {
+  if (window.google?.accounts?.id) return Promise.resolve()
   if (loading) return loading
   loading = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
@@ -69,16 +73,27 @@ export function registerGoogleCredentialHandler(handler: CredentialHandler): () 
 }
 
 /**
- * Loads the script and sets up Google once per page. It returns Google's API.
- * The nonce is fetched once and shared by every button on the page.
- * A failed setup clears the cache so a later call retries.
+ * Forgets the current Google setup, so the next call fetches a new nonce.
+ * Call it after every sign-in attempt and after sign-out. The server clears the
+ * nonce cookie after an attempt, so the old nonce can never work again.
+ */
+export function invalidateGoogleInitialization(): void {
+  initializing = null
+}
+
+/**
+ * Loads the script and sets up Google with a fresh nonce. It returns Google's API.
+ * Buttons on the same page share one setup. The setup is renewed when it is older
+ * than 8 minutes or after invalidateGoogleInitialization. A failed setup is not cached.
  */
 export function ensureGoogleInitialized(options: {
   clientId: string
   fetchNonce: () => Promise<string>
+  now?: () => number
 }): Promise<GoogleIdApi> {
-  if (initializing) return initializing
-  initializing = (async () => {
+  const now = options.now ?? Date.now
+  if (initializing && now() - initializedAt < NONCE_MAX_AGE_MS) return initializing
+  const attempt = (async () => {
     await loadGoogleIdentity()
     const api = window.google?.accounts.id
     if (!api) throw new Error('Google Identity is missing after load')
@@ -90,8 +105,10 @@ export function ensureGoogleInitialized(options: {
     })
     return api
   })()
-  initializing.catch(() => {
-    initializing = null
+  initializing = attempt
+  initializedAt = now()
+  attempt.catch(() => {
+    if (initializing === attempt) initializing = null
   })
-  return initializing
+  return attempt
 }

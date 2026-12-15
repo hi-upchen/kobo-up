@@ -7,6 +7,7 @@
  * Storage, network and clock are injectable for tests.
  */
 import { useEffect, useSyncExternalStore } from 'react'
+import { invalidateGoogleInitialization } from '@/lib/auth/googleIdentityClient'
 import { getProAccountsMode } from '@/lib/pro/accountsFlag'
 
 export const ACCOUNT_STORAGE_KEY = 'kobo_pro_account'
@@ -32,7 +33,11 @@ export interface AccountDeps {
 const SIGNED_OUT: AccountView = { loaded: true, signedIn: false, maskedEmail: null, status: null, pro: false }
 const INITIAL: AccountView = { loaded: false, signedIn: false, maskedEmail: null, status: null, pro: false }
 
-/** True when the stored answer says Pro and is newer than 14 days. */
+/**
+ * True when the stored answer says Pro and is newer than 14 days.
+ * Anyone can edit localStorage, so this only unlocks browser-side exports.
+ * That is the same trust level as the stored license key. The server never relies on it.
+ */
 export function readStoredAccountPro(storage: AccountDeps['storage'], now: number): boolean {
   try {
     const parsed = JSON.parse(storage.getItem(ACCOUNT_STORAGE_KEY) ?? 'null')
@@ -87,17 +92,24 @@ export async function fetchAccount(deps: AccountDeps): Promise<AccountView | nul
   }
 }
 
-/** Sends Google's ID token to the server. True when the server set a session cookie. */
-export async function postGoogleCredential(credential: string, deps: Pick<AccountDeps, 'fetchImpl'>): Promise<boolean> {
+export type SignInResult = { ok: true } | { ok: false; error: string | null }
+
+/** Sends Google's ID token to the server. On failure it carries the server's error name, if any. */
+export async function postGoogleCredential(
+  credential: string,
+  deps: Pick<AccountDeps, 'fetchImpl'>,
+): Promise<SignInResult> {
   try {
     const response = await deps.fetchImpl('/api/auth/google', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ credential }),
     })
-    return response.ok
+    if (response.ok) return { ok: true }
+    const body = await response.json().catch(() => null)
+    return { ok: false, error: typeof body?.error === 'string' ? body.error : null }
   } catch {
-    return false
+    return { ok: false, error: null }
   }
 }
 
@@ -162,14 +174,16 @@ export async function refreshAccount(): Promise<void> {
 }
 
 /** Finishes a Google sign-in: sends the token, then reloads the account state. */
-export async function signInWithCredential(credential: string): Promise<boolean> {
-  const ok = await postGoogleCredential(credential, browserDeps())
-  if (ok) await refreshAccount()
-  return ok
+export async function signInWithCredential(credential: string): Promise<SignInResult> {
+  const result = await postGoogleCredential(credential, browserDeps())
+  if (result.ok) await refreshAccount()
+  return result
 }
 
 export async function signOut(): Promise<void> {
   await signOutRequest(browserDeps())
+  // The old nonce was used up by the sign-in. The next button needs a new one.
+  invalidateGoogleInitialization()
   setView(SIGNED_OUT)
 }
 

@@ -127,9 +127,36 @@ describe('POST /api/auth/google', () => {
     expect((await post(await idToken(), { origin: `https://${HOST}.evil.example` })).status).toBe(403)
   })
 
-  it('rejects a nonce mismatch and a missing nonce cookie with 401', async () => {
-    expect((await post(await idToken({ nonce: 'other' }))).status).toBe(401)
-    expect((await post(await idToken(), { cookies: {} })).status).toBe(401)
+  it('rejects Origin null, a malformed Origin and a different Host header', async () => {
+    const token = await idToken()
+    expect((await post(token, { origin: 'null' })).status).toBe(403)
+    expect((await post(token, { origin: 'not a url' })).status).toBe(403)
+    // The browser Origin names this site, but the request reached another host.
+    expect((await post(token, { host: 'other.test' })).status).toBe(403)
+    expect((await post(token, { origin: 'https://kobo.test:8443' })).status).toBe(403)
+  })
+
+  it('accepts a mixed-case host, since host names are case-insensitive', async () => {
+    expect((await post(await idToken(), { origin: 'https://KOBO.Test' })).status).toBe(200)
+    expect((await post(await idToken(), { host: 'KOBO.test' })).status).toBe(200)
+  })
+
+  it('rejects a nonce mismatch and a missing nonce cookie with 401 and a specific error', async () => {
+    const mismatch = await post(await idToken({ nonce: 'other' }))
+    expect(mismatch.status).toBe(401)
+    expect((await mismatch.json()).error).toBe('nonce_mismatch')
+    const missing = await post(await idToken(), { cookies: {} })
+    expect(missing.status).toBe(401)
+    expect((await missing.json()).error).toBe('nonce_missing')
+  })
+
+  it('clears the nonce cookie after a failed token check, so the browser must fetch a new one', async () => {
+    for (const token of ['garbage', await idToken({ nonce: 'other' }), await idToken({ aud: 'other' })]) {
+      const response = await post(token)
+      expect(response.status).toBe(401)
+      expect(setCookieOf(response, 'kobo_google_nonce')).toContain('Max-Age=0')
+      expect(setCookieOf(response, 'kobo_session')).toBeUndefined()
+    }
   })
 
   it('rejects a garbage token, a wrong audience, an expired token and an unverified email with 401', async () => {
@@ -171,6 +198,11 @@ describe('POST /api/auth/signout', () => {
     const response = await signoutPost(request('/api/auth/signout', { method: 'POST' }))
     expect(response.status).toBe(200)
     expect(setCookieOf(response, 'kobo_session')).toContain('Max-Age=0')
+  })
+
+  it('rejects Origin null and a different Host header with 403', async () => {
+    expect((await signoutPost(request('/api/auth/signout', { method: 'POST', origin: 'null' }))).status).toBe(403)
+    expect((await signoutPost(request('/api/auth/signout', { method: 'POST', host: 'other.test' }))).status).toBe(403)
   })
 
   it('rejects a wrong Origin with 403', async () => {

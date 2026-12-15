@@ -5,14 +5,15 @@ export const HOST = 'kobo.test'
 
 export function request(
   path: string,
-  { method = 'GET', origin = `https://${HOST}`, cookies = {}, body }: {
+  { method = 'GET', origin = `https://${HOST}`, host = HOST, cookies = {}, body }: {
     method?: string
     origin?: string | null
+    host?: string
     cookies?: Record<string, string>
     body?: unknown
   } = {},
 ): NextRequest {
-  const headers: Record<string, string> = { host: HOST }
+  const headers: Record<string, string> = { host }
   if (origin) headers.origin = origin
   const cookie = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ')
   if (cookie) headers.cookie = cookie

@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'crypto'
 const SESSION_VERSION = 1
 const MIN_SECRET_LENGTH = 32
 
+/** The email is fixed when the session is created and stays for its whole lifetime. */
 export interface SessionIdentity {
   sub: string
   email: string

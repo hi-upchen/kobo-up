@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ensureGoogleInitialized,
+  invalidateGoogleInitialization,
   isInAppBrowser,
   registerGoogleCredentialHandler,
 } from '@/lib/auth/googleIdentityClient'
@@ -31,30 +32,41 @@ export function GoogleSignInButton() {
       return
     }
 
+    // Draws the button with a fresh nonce. Google keeps one page-wide setup.
+    const setup = () =>
+      ensureGoogleInitialized({ clientId, fetchNonce: () => fetchNonce() })
+        .then((google) => {
+          const container = containerRef.current
+          if (cancelled || !container) return
+          container.replaceChildren()
+          google.renderButton(container, {
+            type: 'standard',
+            theme: 'outline',
+            size: 'large',
+            text: 'signin_with',
+            shape: 'rectangular',
+            logo_alignment: 'center',
+            locale: 'en',
+            width: String(Math.min(container.offsetWidth || 280, 400)),
+          })
+        })
+        .catch(() => {
+          if (!cancelled) setMessage('Sign-in is not available right now. Please try again later.')
+        })
+
     const unregister = registerGoogleCredentialHandler(async (credential) => {
       setMessage(null)
-      const ok = await signInWithCredential(credential)
-      if (!ok && !cancelled) setMessage('Sign-in failed. Please try again.')
+      const result = await signInWithCredential(credential)
+      // The server used up the nonce, whatever the answer was. Renew it for the next attempt.
+      invalidateGoogleInitialization()
+      if (result.ok) return
+      if (cancelled) return
+      const expired = result.error === 'nonce_missing' || result.error === 'nonce_mismatch'
+      setMessage(expired ? 'Sign-in took too long. Please press the button again.' : 'Sign-in failed. Please try again.')
+      await setup()
     })
 
-    ensureGoogleInitialized({ clientId, fetchNonce: () => fetchNonce() })
-      .then((google) => {
-        const container = containerRef.current
-        if (cancelled || !container) return
-        google.renderButton(container, {
-          type: 'standard',
-          theme: 'outline',
-          size: 'large',
-          text: 'signin_with',
-          shape: 'rectangular',
-          logo_alignment: 'center',
-          locale: 'en',
-          width: String(Math.min(container.offsetWidth || 280, 400)),
-        })
-      })
-      .catch(() => {
-        if (!cancelled) setMessage('Sign-in is not available right now. Please try again later.')
-      })
+    setup()
 
     return () => {
       cancelled = true

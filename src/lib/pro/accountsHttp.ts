@@ -25,14 +25,15 @@ export function json(body: unknown, status = 200): NextResponse {
 /**
  * True when the Origin header names this same host.
  * A cross-site form or script cannot forge this header, so it blocks cross-site POSTs.
- * A missing Origin counts as foreign, since browsers always send it on POST.
+ * A missing Origin, "null" or a malformed value counts as foreign.
+ * Host names are case-insensitive, so the two hosts are compared in lower case.
  */
 export function hasAllowedOrigin(request: NextRequest): boolean {
   const origin = request.headers.get('origin')
   const host = request.headers.get('host')
   if (!origin || !host) return false
   try {
-    return new URL(origin).host === host
+    return new URL(origin).host.toLowerCase() === host.toLowerCase()
   } catch {
     return false
   }
