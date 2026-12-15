@@ -183,11 +183,3 @@ export function useAccount(): AccountView {
   }, [])
   return current
 }
-
-/** Test helper. Puts the module back to its first state. */
-export function resetAccountStoreForTests() {
-  view = INITIAL
-  hydrated = false
-  started = false
-  listeners.clear()
-}
