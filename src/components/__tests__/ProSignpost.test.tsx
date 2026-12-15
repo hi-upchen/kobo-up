@@ -10,7 +10,7 @@ import { act } from 'react-dom/test-utils'
 import { createRoot, type Root } from 'react-dom/client'
 import { UpgradeDialog } from '@/components/UpgradeDialog'
 import { LicenseEntry } from '@/components/LicenseEntry'
-import { useHasProLicense } from '@/lib/pro/licenseClient'
+import { activateInBrowser, useHasProLicense } from '@/lib/pro/licenseClient'
 import { POLAR_CUSTOMER_PORTAL_URL } from '@/lib/pro/polarConfig'
 
 jest.mock('@/lib/pro/licenseClient', () => ({
@@ -64,5 +64,38 @@ describe('upgrade dialog links and lost-key pointer', () => {
     act(() => root.render(<LicenseEntry />))
     expect(container.textContent).toContain('Pro is active')
     expect(container.textContent).not.toContain('Lost your key?')
+  })
+
+  const submitKey = async () => {
+    const input = document.querySelector('input') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, 'KNUP-12345678-1234-1234-1234-123456789012')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+  }
+
+  const portalLinks = () =>
+    Array.from(document.querySelectorAll('a')).filter((a) => a.getAttribute('href') === POLAR_CUSTOMER_PORTAL_URL)
+
+  it('shows one portal link when the device limit error shows', async () => {
+    ;(activateInBrowser as jest.Mock).mockResolvedValue({ ok: false, code: 'limit_reached' })
+    act(() => root.render(<LicenseEntry />))
+    await submitKey()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Free a device')
+    expect(portalLinks()).toHaveLength(1)
+    expect(document.body.textContent).not.toContain('Lost your key?')
+  })
+
+  it('keeps the lost-key pointer for an invalid key', async () => {
+    ;(activateInBrowser as jest.Mock).mockResolvedValue({ ok: false, code: 'invalid' })
+    act(() => root.render(<LicenseEntry />))
+    await submitKey()
+    expect(document.querySelector('[role="alert"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('Lost your key?')
+    expect(portalLinks()).toHaveLength(1)
   })
 })
