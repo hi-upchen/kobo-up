@@ -59,6 +59,8 @@ export async function verifyGoogleIdToken(
       algorithms: ['RS256'],
       issuer: GOOGLE_ISSUERS,
       audience: clientId,
+      // Allows a few seconds of clock difference between Google and this server.
+      clockTolerance: 5,
     }))
   } catch (err) {
     const reason = (err as { code?: string }).code ?? 'unknown'

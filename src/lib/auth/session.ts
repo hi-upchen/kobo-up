@@ -9,6 +9,8 @@ export interface SessionIdentity {
 }
 
 export interface SessionData extends SessionIdentity {
+  /** What the value is for. Reading requires the same purpose, so values cannot be swapped between uses. */
+  purpose: string
   iat: number
   exp: number
   v: number
@@ -16,6 +18,7 @@ export interface SessionData extends SessionIdentity {
 
 export interface SessionOptions {
   secret: string
+  purpose: string
   /** Current time in seconds. Tests pass a fixed value. */
   now?: number
 }
@@ -38,11 +41,12 @@ function sign(body: string, secret: string): string {
 export function createSessionValue(
   identity: SessionIdentity,
   maxAgeSeconds: number,
-  { secret, now = nowSeconds() }: SessionOptions,
+  { secret, purpose, now = nowSeconds() }: SessionOptions,
 ): string {
   const data: SessionData = {
     sub: identity.sub,
     email: identity.email,
+    purpose,
     iat: now,
     exp: now + maxAgeSeconds,
     v: SESSION_VERSION,
@@ -52,18 +56,20 @@ export function createSessionValue(
 }
 
 /**
- * Returns the session data, or null for a missing, tampered, expired or unknown-version value.
+ * Returns the session data, or null for a missing, tampered, expired, wrong-purpose
+ * or unknown-version value. It never throws: a bad secret reads as signed out.
  * It compares the signature in constant time before it parses anything.
  */
 export function readSessionValue(
   value: string | undefined | null,
-  { secret, now = nowSeconds() }: SessionOptions,
+  { secret, purpose, now = nowSeconds() }: SessionOptions,
 ): SessionData | null {
-  if (!value) return null
+  if (!value || !secret) return null
   const parts = value.split('.')
   if (parts.length !== 2) return null
   const [body, signature] = parts
 
+  if (secret.length < MIN_SECRET_LENGTH) return null
   const expected = Buffer.from(sign(body, secret))
   const actual = Buffer.from(signature)
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null
@@ -72,6 +78,7 @@ export function readSessionValue(
     const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
     if (
       data?.v !== SESSION_VERSION ||
+      data.purpose !== purpose ||
       typeof data.sub !== 'string' ||
       typeof data.email !== 'string' ||
       typeof data.exp !== 'number' ||

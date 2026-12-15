@@ -51,6 +51,21 @@ describe('verifyGoogleIdToken', () => {
     await expect(verify(token)).rejects.toThrow(GoogleTokenError)
   })
 
+  it('allows a few seconds of clock drift but not a minute', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    await expect(verify(await makeToken({ expiresIn: now - 2 }))).resolves.toBeTruthy()
+    await expect(verify(await makeToken({ expiresIn: now - 60 }))).rejects.toThrow(GoogleTokenError)
+  })
+
+  it('rejects an unsigned token with alg none', async () => {
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const unsigned = `${b64({ alg: 'none' })}.${b64({
+      sub: 'sub-1', iss: ISSUER, aud: CLIENT_ID, email: 'a@example.com', email_verified: true, nonce: NONCE,
+      exp: Math.floor(Date.now() / 1000) + 300,
+    })}.`
+    await expect(verify(unsigned)).rejects.toThrow(GoogleTokenError)
+  })
+
   it('rejects the wrong audience', async () => {
     await expect(verify(await makeToken({ audience: 'someone-else' }))).rejects.toThrow(GoogleTokenError)
   })
