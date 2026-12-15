@@ -2,6 +2,7 @@
 
 /**
  * Lets the buyer paste a Pro license key and activate it in this browser.
+ * Below the box, a pointer sends a buyer who lost the key to the Polar portal.
  * Once a key is active, it shows that Pro is on and offers a remove button.
  */
 import { useState } from 'react'
@@ -88,6 +89,13 @@ export function LicenseEntry() {
           )}
         </p>
       )}
+      <p className="text-sm text-gray-600 dark:text-zinc-400">
+        Lost your key?{' '}
+        <a href={POLAR_CUSTOMER_PORTAL_URL} target="_blank" rel="noopener noreferrer" className="underline">
+          Get it back from Polar
+        </a>{' '}
+        with your purchase email.
+      </p>
     </form>
   )
 }
