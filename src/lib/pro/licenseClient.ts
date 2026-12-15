@@ -8,6 +8,7 @@
  * Storage, network and clock are injectable for tests.
  */
 import { useEffect, useSyncExternalStore } from 'react'
+import { useAccount } from '@/lib/pro/accountClient'
 import { pushToDataLayer } from '@/utils/gtm'
 
 export const LICENSE_STORAGE_KEY = 'kobo_pro_license'
@@ -150,15 +151,33 @@ function getSnapshot(): boolean {
   }
 }
 
-/** True when this browser holds a recently validated Pro license. */
+function getStoredSnapshot(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return readStoredLicense(window.localStorage) !== null
+  } catch {
+    return false // localStorage blocked
+  }
+}
+
+/** True when this browser holds a license key, valid or not. Used to decide whether to show key entry. */
+export function useHasStoredLicense(): boolean {
+  return useSyncExternalStore(subscribe, getStoredSnapshot, () => false)
+}
+
+/**
+ * True when this browser holds a recently validated license,
+ * or when the signed-in account has Pro. The account check is inert while the flag is off.
+ */
 export function useHasProLicense(): boolean {
+  const accountPro = useAccount().pro
   const hasLicense = useSyncExternalStore(subscribe, getSnapshot, () => false)
   useEffect(() => {
     if (revalidateStarted) return
     revalidateStarted = true
     revalidateStoredLicense(browserDeps()).then(notify)
   }, [])
-  return hasLicense
+  return hasLicense || accountPro
 }
 
 /**
