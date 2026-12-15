@@ -2,6 +2,12 @@ import postgres, { type Sql } from 'postgres'
 
 let client: Sql | undefined
 
+// Local databases usually have no TLS. Every other host must use it.
+function needsTls(url: string): boolean {
+  const host = new URL(url).hostname
+  return host !== 'localhost' && host !== '127.0.0.1'
+}
+
 // Builds the client on first use. Import never reads the env var or opens a connection.
 function getClient(): Sql {
   if (!client) {
@@ -9,9 +15,14 @@ function getClient(): Sql {
     if (!url) throw new Error('DATABASE_URL is not set')
     // The pooler runs in transaction mode, which cannot use prepared statements.
     // One connection per serverless instance keeps the pool small.
-    client = postgres(url, { prepare: false, max: 1, ssl: 'require' })
+    client = postgres(url, { prepare: false, max: 1, ssl: needsTls(url) ? 'require' : false })
   }
   return client
+}
+
+// Property reads that tools make on any object. They must not open the client or throw.
+function isIncidentalProbe(prop: string | symbol): boolean {
+  return typeof prop === 'symbol' || prop === 'then' || prop === 'toJSON' || prop === 'inspect'
 }
 
 /**
@@ -20,5 +31,5 @@ function getClient(): Sql {
  */
 export const sql = new Proxy(function () {} as unknown as Sql, {
   apply: (_target, _this, args) => (getClient() as unknown as (...a: unknown[]) => unknown)(...args),
-  get: (_target, prop) => Reflect.get(getClient(), prop),
+  get: (_target, prop) => (isIncidentalProbe(prop) ? undefined : Reflect.get(getClient(), prop)),
 }) as Sql

@@ -22,6 +22,7 @@ export interface VerifyWebhookOptions {
   toleranceSeconds?: number
 }
 
+// The official Polar SDK accepts both key forms, so this check does too.
 // Polar documents the secret as a string. Some setups use it as plain text and others
 // decode the part after "whsec_" as base64. Trying both keeps either setup working.
 function signingKeys(secret: string): Buffer[] {

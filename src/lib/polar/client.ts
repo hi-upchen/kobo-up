@@ -87,7 +87,10 @@ export function getCustomerStateByExternalId(
   )
 }
 
-/** Lists customers with this email. Polar matches exactly, so the email is lowercased first. */
+/**
+ * Lists customers with this email, lowercased first.
+ * Whether Polar matches email case-insensitively is not yet verified.
+ */
 export async function listCustomersByEmail(config: PolarConfig, email: string): Promise<PolarCustomer[]> {
   const result = await request<{ items: PolarCustomer[] }>(
     config,

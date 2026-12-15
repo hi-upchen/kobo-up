@@ -6,14 +6,20 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
 
+// One person runs this by hand, so it takes no lock against a second run.
 const url = process.env.DATABASE_URL_UNPOOLED
 if (!url) {
   console.error('DATABASE_URL_UNPOOLED is not set')
   process.exit(1)
 }
 
+function isLocal(connectionString) {
+  const host = new URL(connectionString).hostname
+  return host === 'localhost' || host === '127.0.0.1'
+}
+
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/lib/db/migrations')
-const sql = postgres(url, { max: 1, ssl: 'require' })
+const sql = postgres(url, { max: 1, ssl: isLocal(url) ? false : 'require' })
 
 try {
   await sql`CREATE TABLE IF NOT EXISTS schema_migrations (

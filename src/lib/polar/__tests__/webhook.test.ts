@@ -63,6 +63,17 @@ describe('verifyWebhook', () => {
     expect(verifyWebhook(body, h, { secret, now: NOW })).toBe(body)
   })
 
+  it('accepts extra spaces between signatures', () => {
+    const h = headers(secret)
+    h['webhook-signature'] = `v1,AAAA   ${h['webhook-signature']}  `
+    expect(verifyWebhook(body, h, { secret, now: NOW })).toBe(body)
+  })
+
+  it('rejects a signature header with no v1 entry', () => {
+    const h = { ...headers(secret), 'webhook-signature': 'v2,AAAA v0,BBBB' }
+    expect(() => verifyWebhook(body, h, { secret, now: NOW })).toThrow('does not match')
+  })
+
   it('rejects missing headers, bad timestamps, unknown versions and an empty secret', () => {
     expect(() => verifyWebhook(body, {}, { secret, now: NOW })).toThrow('Missing')
     const bad = { ...headers(secret), 'webhook-timestamp': 'abc' }
