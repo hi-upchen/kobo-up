@@ -15,7 +15,7 @@ function getClient(): Sql {
     if (!url) throw new Error('DATABASE_URL is not set')
     // The pooler runs in transaction mode, which cannot use prepared statements.
     // One connection per serverless instance keeps the pool small.
-    client = postgres(url, { prepare: false, max: 1, ssl: needsTls(url) ? 'require' : false })
+    client = postgres(url, { prepare: false, max: 1, connect_timeout: 5, ssl: needsTls(url) ? 'require' : false })
   }
   return client
 }
