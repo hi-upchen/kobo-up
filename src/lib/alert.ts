@@ -8,6 +8,7 @@ export interface AlertInput {
 
 const DEFAULT_THROTTLE_MS = 3_600_000
 const SEND_TIMEOUT_MS = 3_000
+const MAX_THROTTLE_KEYS = 300
 const SECRET_ENV_NAMES = [
   'ALERT_TELEGRAM_BOT_TOKEN',
   'HEALTH_CHECK_KEY',
@@ -15,6 +16,11 @@ const SECRET_ENV_NAMES = [
   'NOTION_ENCRYPTION_SECRET',
   'MAILGUN_SENDING_API_KEY',
   'BLOB_READ_WRITE_TOKEN',
+  'SESSION_SECRET',
+  'DATABASE_URL',
+  'DATABASE_URL_UNPOOLED',
+  'POLAR_ACCESS_TOKEN',
+  'POLAR_WEBHOOK_SECRET',
 ]
 
 // Last send time per alert key. It lives in memory, so each server instance throttles on its own.
@@ -61,7 +67,10 @@ export async function sendAlert(input: AlertInput): Promise<void> {
   const now = Date.now()
   const previous = lastSentAt.get(input.key)
   if (previous !== undefined && now - previous < throttleMs) return
+  lastSentAt.delete(input.key)
   lastSentAt.set(input.key, now)
+  // Keys can include account IDs, so the map must not grow without limit.
+  while (lastSentAt.size > MAX_THROTTLE_KEYS) lastSentAt.delete(lastSentAt.keys().next().value as string)
 
   const token = process.env.ALERT_TELEGRAM_BOT_TOKEN
   const chatId = process.env.ALERT_TELEGRAM_CHAT_ID

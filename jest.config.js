@@ -21,4 +21,14 @@ const config = {
 }
 
 // createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async
-module.exports = createJestConfig(config)
+module.exports = async () => {
+  const nextConfig = await createJestConfig(config)()
+  // jose and postgres ship ES modules only. Jest must transform them, but next/jest skips all of node_modules.
+  return {
+    ...nextConfig,
+    transformIgnorePatterns: [
+      '/node_modules/(?!(jose|postgres)/)',
+      ...nextConfig.transformIgnorePatterns.filter((p) => !p.startsWith('/node_modules/')),
+    ],
+  }
+}

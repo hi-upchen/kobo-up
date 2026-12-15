@@ -9,6 +9,8 @@ import { Heading, Subheading } from '@/components/heading'
 import { Text, TextLink, Strong } from '@/components/text'
 import { ProCheckoutButton } from '@/components/ProCheckoutButton'
 import { LicenseEntry } from '@/components/LicenseEntry'
+import { ProAccountSection } from '@/components/ProAccountSection'
+import { getProAccountsMode } from '@/lib/pro/accountsFlag'
 import { POLAR_CUSTOMER_PORTAL_URL } from '@/lib/pro/polarConfig'
 
 export const metadata: Metadata = {
@@ -25,6 +27,7 @@ export const metadata: Metadata = {
 }
 
 export default function ProPage() {
+  const accounts = getProAccountsMode() !== 'off'
   return (
     <div className="py-16 sm:py-24">
       <Heading level={1}>Kobo Note Up Pro</Heading>
@@ -35,8 +38,17 @@ export default function ProPage() {
 
       <div className="mt-6 rounded-lg border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-zinc-800">
         <Text>
-          <Strong>Pro limits started on 2026-11-19.</Strong> The Pro features below need a license key.
-          Everything under &quot;What stays free&quot; needs no key and no account.
+          {accounts ? (
+            <>
+              <Strong>Pro limits started on 2026-11-19.</Strong> The Pro features below need Pro.
+              Everything under &quot;What stays free&quot; needs no account.
+            </>
+          ) : (
+            <>
+              <Strong>Pro limits started on 2026-11-19.</Strong> The Pro features below need a license key.
+              Everything under &quot;What stays free&quot; needs no key and no account.
+            </>
+          )}
         </Text>
       </div>
 
@@ -73,22 +85,39 @@ export default function ProPage() {
       <Subheading level={2} className="mt-12">
         How early purchase works
       </Subheading>
-      <ul className="mt-4 list-disc space-y-2 pl-6">
-        <li>
-          <Text>Polar emails you a license key automatically after you pay.</Text>
-        </li>
-        <li>
-          <Text>
-            Enter the key in the box below. Pro unlocks immediately in that browser.
-          </Text>
-        </li>
-        <li>
-          <Text>
-            Each key works on up to 3 devices and never expires. To free a device, use the{' '}
-            <TextLink href={POLAR_CUSTOMER_PORTAL_URL}>Polar customer portal</TextLink>.
-          </Text>
-        </li>
-      </ul>
+      {accounts ? (
+        <ul className="mt-4 list-disc space-y-2 pl-6">
+          <li>
+            <Text>Sign in with Google.</Text>
+          </li>
+          <li>
+            <Text>Pay once.</Text>
+          </li>
+          <li>
+            <Text>Pro follows your account on every device. There is no device limit.</Text>
+          </li>
+          <li>
+            <Text>Your purchase is matched by email.</Text>
+          </li>
+        </ul>
+      ) : (
+        <ul className="mt-4 list-disc space-y-2 pl-6">
+          <li>
+            <Text>Polar emails you a license key automatically after you pay.</Text>
+          </li>
+          <li>
+            <Text>
+              Enter the key in the box below. Pro unlocks immediately in that browser.
+            </Text>
+          </li>
+          <li>
+            <Text>
+              Each key works on up to 3 devices and never expires. To free a device, use the{' '}
+              <TextLink href={POLAR_CUSTOMER_PORTAL_URL}>Polar customer portal</TextLink>.
+            </Text>
+          </li>
+        </ul>
+      )}
 
       <div className="mt-8">
         <ProCheckoutButton location="pro_page" />
@@ -97,12 +126,25 @@ export default function ProPage() {
         </Text>
       </div>
 
-      <Subheading level={2} className="mt-12">
-        Already have a key?
-      </Subheading>
-      <div className="mt-4">
-        <LicenseEntry />
-      </div>
+      {accounts ? (
+        <>
+          <Subheading level={2} className="mt-12">
+            Already bought it?
+          </Subheading>
+          <div className="mt-4">
+            <ProAccountSection />
+          </div>
+        </>
+      ) : (
+        <>
+          <Subheading level={2} className="mt-12">
+            Already have a key?
+          </Subheading>
+          <div className="mt-4">
+            <LicenseEntry />
+          </div>
+        </>
+      )}
 
       <Text className="mt-12 text-sm">
         <TextLink href="/">Back to Kobo Note Up</TextLink>

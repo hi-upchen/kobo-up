@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { Navbar, NavbarSection, NavbarItem } from '@/components/navbar'
 import { KoboService } from '@/services/koboService'
+import { AccountChip } from '@/components/AccountChip'
 
 function BookIcon() {
   return (
@@ -52,6 +53,7 @@ export function AppNavbar() {
           </NavbarItem>
         )}
       </NavbarSection>
+      <AccountChip />
     </Navbar>
   )
 }
