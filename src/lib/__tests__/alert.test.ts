@@ -62,6 +62,16 @@ describe('sendAlert', () => {
     expect(spy).toHaveBeenCalledTimes(2)
   })
 
+  it('forgets the oldest keys past a few hundred, so the throttle map stays bounded', async () => {
+    const spy = jest.spyOn(global, 'fetch').mockResolvedValue(okResponse())
+    for (let i = 0; i < 305; i++) await sendAlert({ ...input, key: `account:${i}` })
+    expect(spy).toHaveBeenCalledTimes(305)
+    await sendAlert({ ...input, key: 'account:0' }) // dropped, so it sends again
+    expect(spy).toHaveBeenCalledTimes(306)
+    await sendAlert({ ...input, key: 'account:304' }) // kept, so it is throttled
+    expect(spy).toHaveBeenCalledTimes(306)
+  })
+
   it('sends again after throttleMs passes', async () => {
     const spy = jest.spyOn(global, 'fetch').mockResolvedValue(okResponse())
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
