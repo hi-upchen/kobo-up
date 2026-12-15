@@ -89,7 +89,8 @@ export function getCustomerStateByExternalId(
 
 /**
  * Lists customers with this email, lowercased first.
- * Whether Polar matches email case-insensitively is not yet verified.
+ * The Polar sandbox matched the email case-insensitively on 2026-12-15, with one customer
+ * looked up in stored, lower, upper and mixed case. The Polar docs do not state this.
  */
 export async function listCustomersByEmail(config: PolarConfig, email: string): Promise<PolarCustomer[]> {
   const result = await request<{ items: PolarCustomer[] }>(
