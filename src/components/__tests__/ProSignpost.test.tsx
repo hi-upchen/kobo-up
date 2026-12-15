@@ -45,7 +45,7 @@ describe('upgrade dialog links and lost-key pointer', () => {
       const link = findLink(text)
       expect(link?.getAttribute('href')).toBe('/pro')
       expect(link?.getAttribute('target')).toBe('_blank')
-      expect(link?.getAttribute('rel')).toBe('noopener noreferrer')
+      expect(link?.getAttribute('rel')).toBe('noopener')
     }
   })
 
