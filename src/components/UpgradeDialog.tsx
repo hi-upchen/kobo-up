@@ -3,6 +3,8 @@
 /**
  * Dialog shown instead of a Pro-only export.
  * It names the limit, links to /pro and lets the buyer enter a license key.
+ * The /pro links open in a new tab, so the open book and this dialog stay put.
+ * They keep the referrer, so analytics can see the visit came from this dialog.
  * It reports one pro_limit_shown event each time it opens.
  */
 import { useEffect } from 'react'
@@ -51,7 +53,7 @@ export function UpgradeDialog({ limit, onClose, alternative }: UpgradeDialogProp
       <DialogBody>
         <p className="mb-4 text-sm text-gray-700 dark:text-zinc-300">
           Pro is a one-time US$19 lifetime license.{' '}
-          <a href="/pro" className="underline">See what Pro includes</a>. Already bought it? Enter the key from your Polar email.
+          <a href="/pro" target="_blank" rel="noopener" className="underline">See what Pro includes</a>. Already bought it? Enter the key from your Polar email.
         </p>
         <LicenseEntry />
       </DialogBody>
@@ -67,6 +69,8 @@ export function UpgradeDialog({ limit, onClose, alternative }: UpgradeDialogProp
         )}
         <a
           href="/pro"
+          target="_blank"
+          rel="noopener"
           className="px-4 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
         >
           Get Pro
