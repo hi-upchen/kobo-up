@@ -15,6 +15,11 @@ const SECRET_ENV_NAMES = [
   'NOTION_ENCRYPTION_SECRET',
   'MAILGUN_SENDING_API_KEY',
   'BLOB_READ_WRITE_TOKEN',
+  'SESSION_SECRET',
+  'DATABASE_URL',
+  'DATABASE_URL_UNPOOLED',
+  'POLAR_ACCESS_TOKEN',
+  'POLAR_WEBHOOK_SECRET',
 ]
 
 // Last send time per alert key. It lives in memory, so each server instance throttles on its own.
