@@ -4,6 +4,7 @@ import {
   defaultEntitlementDeps,
   getEntitlement,
   localPolarApiBase,
+  writeCopy,
   type EntitlementDeps,
 } from '../entitlement'
 
@@ -129,8 +130,8 @@ describe('getEntitlement', () => {
     const s = setup({
       polar: {
         [STATE]: () => (++stateCalls === 1 ? json({}, 404) : json(stateWith([BENEFIT]))),
-        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: 'x' }] }),
-        'PATCH /v1/customers/cust-1': () => json({ id: 'cust-1', external_id: EXTERNAL, email: 'x' }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: EMAIL }] }),
+        'PATCH /v1/customers/cust-1': () => json({ id: 'cust-1', external_id: EXTERNAL, email: EMAIL }),
       },
     })
     await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('pro')
@@ -142,7 +143,7 @@ describe('getEntitlement', () => {
     const s = setup({
       polar: {
         [STATE]: () => json({}, 404),
-        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: 'google:other', email: 'x' }] }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: 'google:other', email: EMAIL }] }),
       },
     })
     await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('needs_support')
@@ -155,7 +156,7 @@ describe('getEntitlement', () => {
     const s = setup({
       polar: {
         [STATE]: () => json({}, 404),
-        [BY_EMAIL]: () => json({ items: [{ id: 'a', external_id: null, email: 'x' }, { id: 'b', external_id: null, email: 'x' }] }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'a', external_id: null, email: EMAIL }, { id: 'b', external_id: null, email: EMAIL }] }),
       },
     })
     await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('needs_support')
@@ -165,7 +166,7 @@ describe('getEntitlement', () => {
     const s = setup({
       polar: {
         [STATE]: () => json({}, 404),
-        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: 'x' }] }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: EMAIL }] }),
         'PATCH /v1/customers/cust-1': () => json({}, 422),
       },
     })
@@ -177,7 +178,7 @@ describe('getEntitlement', () => {
     const s = setup({
       polar: {
         [STATE]: () => (++stateCalls === 1 ? json({}, 404) : json(stateWith([BENEFIT]))),
-        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: 'x' }] }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: EMAIL }] }),
         'PATCH /v1/customers/cust-1': () => json({}, 422),
       },
     })
@@ -308,7 +309,7 @@ describe('time budget and short memory', () => {
     const support = setup({
       polar: {
         [STATE]: () => json({}, 404),
-        [BY_EMAIL]: () => json({ items: [{ id: 'c', external_id: 'google:other', email: 'x' }] }),
+        [BY_EMAIL]: () => json({ items: [{ id: 'c', external_id: 'google:other', email: EMAIL }] }),
       },
     })
     support.deps.now = () => clock
@@ -389,5 +390,79 @@ describe('POLAR_API_BASE override', () => {
       env.POLAR_API_BASE = value
       expect(localPolarApiBase()).toBeNull()
     }
+  })
+
+  it('never links a customer whose email differs from the session email', async () => {
+    const s = setup({
+      polar: {
+        [STATE]: () => json({}, 404),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-9', external_id: null, email: 'someone.else@example.com' }] }),
+      },
+    })
+    await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('not_pro')
+    expect(s.fetchImpl.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+  })
+
+  it('links a customer whose email differs only by case and spaces', async () => {
+    let stateCalls = 0
+    const s = setup({
+      polar: {
+        [STATE]: () => (++stateCalls === 1 ? json({}, 404) : json(stateWith([BENEFIT]))),
+        [BY_EMAIL]: () => json({ items: [{ id: 'cust-1', external_id: null, email: ' READER@example.COM ' }] }),
+        'PATCH /v1/customers/cust-1': () => json({ id: 'cust-1', external_id: EXTERNAL, email: EMAIL }),
+      },
+    })
+    await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('pro')
+  })
+
+  it('answers a second forced lookup within 2 seconds from the first, then asks Polar again', async () => {
+    let clock = NOW
+    const s = setup({ polar: { [STATE]: () => json(stateWith([BENEFIT])) } })
+    s.deps.now = () => clock
+    await getEntitlement(SUB, EMAIL, { force: true }, s.deps)
+    clock += 1_000
+    await expect(getEntitlement(SUB, EMAIL, { force: true }, s.deps)).resolves.toBe('pro')
+    expect(s.fetchImpl).toHaveBeenCalledTimes(1)
+    clock += 1_500
+    await getEntitlement(SUB, EMAIL, { force: true }, s.deps)
+    expect(s.fetchImpl).toHaveBeenCalledTimes(2)
+    await getEntitlement('other-sub', EMAIL, { force: true }, s.deps)
+  })
+
+  it('does not keep a strict unavailable answer in the short memory', async () => {
+    let clock = NOW
+    let down = true
+    const s = setup({ polar: { [STATE]: () => (down ? json({}, 503) : json(stateWith([BENEFIT]))) } })
+    s.deps.now = () => clock
+    await expect(getEntitlement(SUB, EMAIL, { force: true, strict: true }, s.deps)).resolves.toBe('unavailable')
+    down = false
+    clock += 100
+    // A normal lookup must not be answered from the strict failure.
+    await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('pro')
+  })
+
+  it('dates the stored copy by when Polar was asked and never overwrites a newer copy', async () => {
+    let clock = NOW
+    const s = setup({
+      polar: {
+        [STATE]: async () => {
+          clock += 5_000
+          return json(stateWith([BENEFIT]))
+        },
+      },
+    })
+    s.deps.now = () => clock
+    await getEntitlement(SUB, EMAIL, {}, s.deps)
+    expect(s.writes[0][3]).toBe('state')
+    expect(s.writes[0][4]).toEqual(new Date(NOW))
+    const upsert = s.sql.mock.calls.find(([strings]) => strings.join('?').includes('insert into'))![0].join('?')
+    expect(upsert).toContain('where pro_entitlements.checked_at <= excluded.checked_at')
+  })
+
+  it('writeCopy throws only when asked to', async () => {
+    const failing = setup({ writeError: true, polar: {} })
+    await expect(writeCopy(SUB, 'c', true, failing.deps)).resolves.toBeUndefined()
+    await expect(writeCopy(SUB, 'c', true, failing.deps, { throwOnError: true })).rejects.toThrow('write failed')
+    expect(failing.alert).toHaveBeenCalledWith(expect.objectContaining({ key: 'pro-db-write-failed' }))
   })
 })

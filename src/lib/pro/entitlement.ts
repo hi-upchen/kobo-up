@@ -1,4 +1,5 @@
 import { sendAlert } from '@/lib/alert'
+import { runInBackground } from '@/lib/background'
 import { sql as appSql } from '@/lib/db'
 import {
   PolarApiError,
@@ -43,9 +44,29 @@ function recalled(sub: string, now: number): EntitlementStatus | null {
   return entry.status
 }
 
+/**
+ * A forced lookup skips the stored copy, so it always asks Polar.
+ * This keeps one account from asking more than once every 2 seconds.
+ * Inside that gap the previous forced answer is returned again.
+ */
+const FORCE_MIN_GAP_MS = 2_000
+const lastForced = new Map<string, { status: EntitlementStatus; at: number }>()
+
+function recentForced(key: string, now: number): EntitlementStatus | null {
+  const entry = lastForced.get(key)
+  return entry && now - entry.at < FORCE_MIN_GAP_MS ? entry.status : null
+}
+
+function rememberForced(key: string, status: EntitlementStatus, now: number): void {
+  lastForced.delete(key)
+  lastForced.set(key, { status, at: now })
+  while (lastForced.size > MEMORY_MAX_ENTRIES) lastForced.delete(lastForced.keys().next().value as string)
+}
+
 /** Test helper. Forgets every remembered result. */
 export function clearEntitlementMemoryForTests(): void {
   shortMemory.clear()
+  lastForced.clear()
 }
 
 export type EntitlementStatus =
@@ -105,10 +126,10 @@ export function defaultEntitlementDeps(): EntitlementDeps {
 
 /**
  * Sends an alert without waiting for it. Telegram can be slow, and no request may wait on it.
- * Errors are swallowed.
+ * On Vercel the function stays alive until the alert is sent. Errors are swallowed.
  */
 function notify(deps: EntitlementDeps, input: Parameters<typeof sendAlert>[0]): void {
-  void Promise.resolve(deps.alert(input)).catch(() => {})
+  runInBackground(deps.alert(input))
 }
 
 /** The error class or code only. The message can hold connection details, so it is never sent. */
@@ -135,23 +156,37 @@ async function readCopy(sub: string, deps: EntitlementDeps): Promise<CopyRead> {
   }
 }
 
-/** Saves the answer as the stored copy. A failed write raises an alert and never throws. */
+export interface WriteCopyOptions {
+  source?: 'state' | 'webhook'
+  /** When Polar was asked. A copy that is older than the stored one never replaces it. */
+  checkedAt?: number
+  /** Webhooks need to know the write failed so Polar can send the event again. */
+  throwOnError?: boolean
+}
+
+/**
+ * Saves the answer as the stored copy and raises an alert when the write fails.
+ * The write is skipped when the stored copy is newer than the answer.
+ * That keeps a slow lookup from undoing a webhook that arrived while it ran.
+ * It never throws, unless "throwOnError" is set.
+ */
 export async function writeCopy(
   sub: string,
   customerId: string | null,
   isPro: boolean,
   deps: EntitlementDeps,
-  source: 'state' | 'webhook' = 'state',
+  { source = 'state', checkedAt = deps.now(), throwOnError = false }: WriteCopyOptions = {},
 ): Promise<void> {
   try {
     await deps.sql`
       insert into pro_entitlements (google_sub, polar_customer_id, is_pro, source, checked_at)
-      values (${sub}, ${customerId}, ${isPro}, ${source}, ${new Date(deps.now())})
+      values (${sub}, ${customerId}, ${isPro}, ${source}, ${new Date(checkedAt)})
       on conflict (google_sub) do update set
         polar_customer_id = coalesce(excluded.polar_customer_id, pro_entitlements.polar_customer_id),
         is_pro = excluded.is_pro,
         source = excluded.source,
-        checked_at = excluded.checked_at`
+        checked_at = excluded.checked_at
+      where pro_entitlements.checked_at <= excluded.checked_at`
   } catch (err) {
     notify(deps, {
       key: 'pro-db-write-failed',
@@ -159,6 +194,7 @@ export async function writeCopy(
       detail: `The database write failed. Error: ${errorKind(err)}.`,
       fix: 'Check the database and that the migration has run.',
     })
+    if (throwOnError) throw err
   }
 }
 
@@ -194,7 +230,11 @@ async function lookupInPolar(sub: string, email: string, deps: EntitlementDeps):
   const state = await getCustomerStateByExternalId(deps.polar, externalId)
   if (state) return { status: statusFromState(state, deps.benefitId), customerId: state.id }
 
-  const customers = await listCustomersByEmail(deps.polar, email)
+  // Polar matches the email loosely. Only an exact match, ignoring case, may be linked.
+  const wanted = email.trim().toLowerCase()
+  const customers = (await listCustomersByEmail(deps.polar, email)).filter(
+    (customer) => customer.email?.trim().toLowerCase() === wanted,
+  )
   if (customers.length === 0) return { status: 'not_pro', customerId: null }
   if (customers.length > 1) return needsSupport(sub, deps)
 
@@ -233,10 +273,17 @@ export async function getEntitlement(
   { force = false, strict = false }: { force?: boolean; strict?: boolean } = {},
   deps: EntitlementDeps = defaultEntitlementDeps(),
 ): Promise<EntitlementStatus> {
-  if (!force) {
+  // A strict answer is not the same as a normal one, so each kind has its own gap.
+  const forcedKey = `${strict ? 'strict' : 'normal'}:${sub}`
+  if (force) {
+    const recent = recentForced(forcedKey, deps.now())
+    if (recent) return recent
+  } else {
     const remembered = recalled(sub, deps.now())
     if (remembered) return remembered
   }
+  // Taken before Polar is asked, so the saved copy is dated by what it knows.
+  const askedAt = deps.now()
 
   let copy: StoredCopy | null = null
   const fallback = (): EntitlementStatus => (copy && !strict ? (copy.isPro ? 'pro' : 'not_pro') : 'unavailable')
@@ -248,7 +295,7 @@ export async function getEntitlement(
     try {
       const answer = await lookupInPolar(sub, email, deps)
       if (read.ok && (answer.status === 'pro' || answer.status === 'not_pro')) {
-        await writeCopy(sub, answer.customerId, answer.status === 'pro', deps)
+        await writeCopy(sub, answer.customerId, answer.status === 'pro', deps, { checkedAt: askedAt })
       }
       return answer.status
     } catch (err) {
@@ -276,7 +323,9 @@ export async function getEntitlement(
   })
   try {
     const status = await Promise.race([lookup(), timeout])
-    remember(sub, status, deps.now())
+    // A strict "unavailable" is not kept. The next call may find Polar back.
+    if (!(strict && status === 'unavailable')) remember(sub, status, deps.now())
+    if (force) rememberForced(forcedKey, status, deps.now())
     return status
   } finally {
     clearTimeout(timer)

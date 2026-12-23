@@ -11,6 +11,7 @@
  */
 import type { NextRequest } from 'next/server'
 import { sendAlert } from '@/lib/alert'
+import { runInBackground } from '@/lib/background'
 import { createCheckout } from '@/lib/polar/client'
 import { getProAccountsMode } from '@/lib/pro/accountsFlag'
 import { hasAllowedOrigin, json, notFound, readRequestSession } from '@/lib/pro/accountsHttp'
@@ -30,14 +31,14 @@ export async function POST(request: NextRequest) {
   const deps = defaultEntitlementDeps()
   const productId = process.env.POLAR_PRODUCT_ID
   if (!productId || !deps.polar.token) {
-    void Promise.resolve(
+    runInBackground(
       sendAlert({
         key: 'pro-checkout-not-configured',
         title: 'Pro accounts: checkout is not configured',
         detail: 'POLAR_PRODUCT_ID or POLAR_ACCESS_TOKEN is missing, so checkout is closed.',
         fix: 'Set both variables for this environment and redeploy.',
       }),
-    ).catch(() => {})
+    )
     return tryLater()
   }
 
