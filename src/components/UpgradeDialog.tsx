@@ -10,7 +10,9 @@ import { useEffect } from 'react'
 import { Dialog, DialogActions, DialogBody, DialogDescription, DialogTitle } from '@/components/dialog'
 import { AccountsUpgradeBody } from '@/components/AccountsUpgradeBody'
 import { LicenseEntry } from '@/components/LicenseEntry'
+import { ProCheckoutButton } from '@/components/ProCheckoutButton'
 import { getProAccountsMode } from '@/lib/pro/accountsFlag'
+import { useAccountCheckout } from '@/lib/pro/checkoutClient'
 import { FREE_BULK_EXPORT_LIMIT, type ProLimit } from '@/lib/pro/limits'
 import { useHasProLicense } from '@/lib/pro/licenseClient'
 import { pushToDataLayer } from '@/utils/gtm'
@@ -22,6 +24,8 @@ interface UpgradeDialogProps {
   /** Secondary action, for example exporting without handwriting. */
   alternative?: { label: string; onClick: () => void }
 }
+
+const GET_PRO_CLASS = 'px-4 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors'
 
 const TEXT: Record<ProLimit, { title: string; body: string }> = {
   bulk: {
@@ -37,6 +41,7 @@ const TEXT: Record<ProLimit, { title: string; body: string }> = {
 export function UpgradeDialog({ limit, onClose, alternative }: UpgradeDialogProps) {
   const hasLicense = useHasProLicense()
   const accounts = getProAccountsMode() !== 'off'
+  const accountCheckout = useAccountCheckout().enabled
 
   useEffect(() => {
     if (limit) pushToDataLayer({ event: 'pro_limit_shown', limit })
@@ -80,14 +85,13 @@ export function UpgradeDialog({ limit, onClose, alternative }: UpgradeDialogProp
             See what Pro includes
           </a>
         )}
-        <a
-          href="/pro"
-          target="_blank"
-          rel="noopener"
-          className="px-4 py-1.5 bg-indigo-600 text-white text-sm rounded hover:bg-indigo-700 transition-colors"
-        >
-          Get Pro
-        </a>
+        {accountCheckout ? (
+          <ProCheckoutButton location="upgrade_dialog" label="Get Pro" className={GET_PRO_CLASS} />
+        ) : (
+          <a href="/pro" target="_blank" rel="noopener" className={GET_PRO_CLASS}>
+            Get Pro
+          </a>
+        )}
         <button type="button" onClick={onClose} className="px-4 py-1.5 text-sm text-gray-700 dark:text-zinc-300">
           Close
         </button>
