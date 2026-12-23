@@ -135,20 +135,22 @@ async function readCopy(sub: string, deps: EntitlementDeps): Promise<CopyRead> {
   }
 }
 
-async function writeCopy(
+/** Saves the answer as the stored copy. A failed write raises an alert and never throws. */
+export async function writeCopy(
   sub: string,
   customerId: string | null,
   isPro: boolean,
   deps: EntitlementDeps,
+  source: 'state' | 'webhook' = 'state',
 ): Promise<void> {
   try {
     await deps.sql`
       insert into pro_entitlements (google_sub, polar_customer_id, is_pro, source, checked_at)
-      values (${sub}, ${customerId}, ${isPro}, 'state', ${new Date(deps.now())})
+      values (${sub}, ${customerId}, ${isPro}, ${source}, ${new Date(deps.now())})
       on conflict (google_sub) do update set
         polar_customer_id = coalesce(excluded.polar_customer_id, pro_entitlements.polar_customer_id),
         is_pro = excluded.is_pro,
-        source = 'state',
+        source = excluded.source,
         checked_at = excluded.checked_at`
   } catch (err) {
     notify(deps, {
@@ -164,7 +166,7 @@ function isFresh(copy: StoredCopy, now: number): boolean {
   return now - copy.checkedAt < (copy.isPro ? PRO_COPY_FRESH_MS : NOT_PRO_COPY_FRESH_MS)
 }
 
-function statusFromState(state: PolarCustomerState | null, benefitId: string): 'pro' | 'not_pro' {
+export function statusFromState(state: PolarCustomerState | null, benefitId: string): 'pro' | 'not_pro' {
   return state?.granted_benefits.some((b) => b.benefit_id === benefitId) ? 'pro' : 'not_pro'
 }
 
@@ -221,12 +223,14 @@ async function lookupInPolar(sub: string, email: string, deps: EntitlementDeps):
  * Failure rules: a database failure skips the copy and asks Polar. A Polar failure uses
  * the stored copy whatever its age. With neither, the status is "unavailable".
  * The whole lookup stops after about 8 seconds and answers the same way.
+ * With "strict", Polar failures and timeouts answer "unavailable" and the stored copy is ignored.
+ * Checkout uses it, because a stale copy must never decide whether to sell again.
  * Alerts never delay the answer. The result holds no customer data.
  */
 export async function getEntitlement(
   sub: string,
   email: string,
-  { force = false }: { force?: boolean } = {},
+  { force = false, strict = false }: { force?: boolean; strict?: boolean } = {},
   deps: EntitlementDeps = defaultEntitlementDeps(),
 ): Promise<EntitlementStatus> {
   if (!force) {
@@ -235,7 +239,7 @@ export async function getEntitlement(
   }
 
   let copy: StoredCopy | null = null
-  const fallback = (): EntitlementStatus => (copy ? (copy.isPro ? 'pro' : 'not_pro') : 'unavailable')
+  const fallback = (): EntitlementStatus => (copy && !strict ? (copy.isPro ? 'pro' : 'not_pro') : 'unavailable')
 
   const lookup = async (): Promise<EntitlementStatus> => {
     const read = await readCopy(sub, deps)

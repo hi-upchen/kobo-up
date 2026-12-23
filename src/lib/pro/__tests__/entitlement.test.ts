@@ -76,7 +76,7 @@ describe('getEntitlement', () => {
     const s = setup({ polar: { [STATE]: () => json(stateWith([BENEFIT])) } })
     await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('pro')
     expect(s.writes).toHaveLength(1)
-    expect(s.writes[0]).toEqual([SUB, 'cust-1', true, new Date(NOW)])
+    expect(s.writes[0]).toEqual([SUB, 'cust-1', true, 'state', new Date(NOW)])
   })
 
   it('returns not_pro when the state has no matching benefit', async () => {
@@ -206,6 +206,14 @@ describe('getEntitlement', () => {
     })
     await expect(getEntitlement(SUB, EMAIL, {}, s.deps)).resolves.toBe('pro')
     expect(s.alert).toHaveBeenCalledWith(expect.objectContaining({ key: 'pro-polar-unavailable' }))
+  })
+
+  it('ignores a stored copy when Polar fails in strict mode', async () => {
+    const s = setup({
+      copy: { is_pro: false, checked_at: ago(10 * 24 * HOUR) },
+      polar: { [STATE]: () => json({}, 503) },
+    })
+    await expect(getEntitlement(SUB, EMAIL, { force: true, strict: true }, s.deps)).resolves.toBe('unavailable')
   })
 
   it('is unavailable when Polar fails and there is no copy', async () => {
