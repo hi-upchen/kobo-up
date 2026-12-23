@@ -20,6 +20,7 @@ export function ProThanks() {
   const [timedOut, setTimedOut] = useState(false)
   const waiting = account.loaded && account.signedIn && account.status !== 'pro' && account.status !== 'needs_support'
   const startedAt = useRef<number | null>(null)
+  const inFlight = useRef(false)
 
   useEffect(() => {
     if (!waiting) return
@@ -30,7 +31,12 @@ export function ProThanks() {
         setTimedOut(true)
         return
       }
-      void refreshAccount({ fresh: true })
+      // A slow answer must not pile up more requests behind it.
+      if (inFlight.current) return
+      inFlight.current = true
+      void refreshAccount({ fresh: true }).finally(() => {
+        inFlight.current = false
+      })
     }, POLL_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [waiting])

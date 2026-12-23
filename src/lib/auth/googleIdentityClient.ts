@@ -7,7 +7,7 @@
 const SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 const SCRIPT_LOAD_TIMEOUT_MS = 8000
 /** The server keeps a nonce for 10 minutes. The page renews it well before that. */
-const NONCE_MAX_AGE_MS = 8 * 60 * 1000
+export const NONCE_MAX_AGE_MS = 8 * 60 * 1000
 
 type GoogleIdApi = NonNullable<Window['google']>['accounts']['id']
 type CredentialHandler = (idToken: string) => void

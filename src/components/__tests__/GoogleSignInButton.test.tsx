@@ -56,6 +56,28 @@ describe('GoogleSignInButton', () => {
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = clientEnv
   })
 
+  it('renews the nonce every 8 minutes while mounted and stops after unmount', async () => {
+    jest.useFakeTimers()
+    try {
+      await mount()
+      expect(initialize).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        jest.advanceTimersByTime(8 * 60 * 1000)
+      })
+      await flush()
+      expect(initialize).toHaveBeenCalledTimes(2)
+      expect(initialize.mock.calls[1][0].nonce).toBe('nonce-2')
+      act(() => root.unmount())
+      await act(async () => {
+        jest.advanceTimersByTime(30 * 60 * 1000)
+      })
+      expect(initialize).toHaveBeenCalledTimes(2)
+      root = createRoot(container)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it('draws the button with a nonce', async () => {
     await mount()
     expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ nonce: 'nonce-1' }))

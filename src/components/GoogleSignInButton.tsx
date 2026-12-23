@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  NONCE_MAX_AGE_MS,
   ensureGoogleInitialized,
   invalidateGoogleInitialization,
   isInAppBrowser,
@@ -68,8 +69,16 @@ export function GoogleSignInButton() {
 
     setup()
 
+    // The server drops a nonce after 10 minutes. A page left open that long would fail
+    // on the first click, so the setup is renewed while the button is on screen.
+    const renewal = setInterval(() => {
+      invalidateGoogleInitialization()
+      void setup()
+    }, NONCE_MAX_AGE_MS)
+
     return () => {
       cancelled = true
+      clearInterval(renewal)
       unregister()
     }
   }, [])

@@ -39,9 +39,22 @@ describe('ProThanks', () => {
     mockAccount.mockReturnValue(view({}))
     await render()
     expect(container.textContent).toContain('Confirming your purchase')
-    await act(async () => jest.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+    await act(async () => jest.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3))
     expect(mockRefresh).toHaveBeenCalledTimes(3)
     expect(mockRefresh).toHaveBeenCalledWith({ fresh: true })
+  })
+
+  it('skips a tick while the previous request is still running', async () => {
+    mockAccount.mockReturnValue(view({}))
+    let finish: () => void = () => {}
+    mockRefresh.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+    await render()
+    await act(async () => jest.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+    mockRefresh.mockResolvedValue(undefined)
+    await act(async () => finish())
+    await act(async () => jest.advanceTimersByTime(POLL_INTERVAL_MS))
+    expect(mockRefresh).toHaveBeenCalledTimes(2)
   })
 
   it('shows the success screen and stops asking once Pro appears', async () => {
