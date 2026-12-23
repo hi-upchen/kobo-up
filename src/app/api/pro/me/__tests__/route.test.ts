@@ -12,7 +12,7 @@ const cookieFor = (o: { secret?: string; purpose?: string; now?: number; age?: n
     now: o.now,
   })
 
-const get = (cookies: Record<string, string> = {}) => GET(request('/api/pro/me', { cookies }))
+const get = (cookies: Record<string, string> = {}, query = '') => GET(request(`/api/pro/me${query}`, { cookies }))
 
 beforeEach(() => {
   setFlag('signin')
@@ -63,12 +63,22 @@ describe('GET /api/pro/me', () => {
     const text = await response.text()
     expect(JSON.parse(text)).toEqual({ signedIn: true, pro: true, status: 'pro', maskedEmail: 'r•••@example.com' })
     expect(text).not.toContain('reader@example.com')
-    expect(getEntitlement).toHaveBeenCalledWith('sub-1', 'reader@example.com')
+    expect(getEntitlement).toHaveBeenCalledWith('sub-1', 'reader@example.com', { force: false })
   })
 
   it.each(['not_pro', 'needs_support', 'unavailable'] as const)('returns pro false for %s', async (status) => {
     jest.mocked(getEntitlement).mockResolvedValue(status)
     const body = await (await get({ kobo_session: cookieFor() })).json()
     expect(body).toMatchObject({ signedIn: true, pro: false, status })
+  })
+
+  it('asks Polar again for ?fresh=1, only when the flag is checkout', async () => {
+    jest.mocked(getEntitlement).mockResolvedValue('not_pro')
+    setFlag('checkout')
+    await get({ kobo_session: cookieFor() }, '?fresh=1')
+    expect(getEntitlement).toHaveBeenLastCalledWith('sub-1', 'reader@example.com', { force: true })
+    setFlag('signin')
+    await get({ kobo_session: cookieFor() }, '?fresh=1')
+    expect(getEntitlement).toHaveBeenLastCalledWith('sub-1', 'reader@example.com', { force: false })
   })
 })

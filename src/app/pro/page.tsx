@@ -122,7 +122,9 @@ export default function ProPage() {
       <div className="mt-8">
         <ProCheckoutButton location="pro_page" />
         <Text className="mt-3 text-sm text-gray-600 dark:text-gray-400">
-          The button opens the Polar checkout in a new tab.
+          {getProAccountsMode() === 'checkout'
+            ? 'You pay on the Polar checkout. When signed in, you come back here and Pro unlocks.'
+            : 'The button opens the Polar checkout in a new tab.'}
         </Text>
       </div>
 

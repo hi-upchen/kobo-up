@@ -62,11 +62,13 @@ const STATUSES: AccountStatus[] = ['pro', 'not_pro', 'needs_support', 'unavailab
  * Asks the server for the account state and updates the stored answer.
  * Returns null when the server cannot be reached, so the caller keeps what it has.
  * A 404 means accounts are off on the server, which counts as signed out.
+ * With "fresh" the server asks Polar again instead of trusting its stored copy.
+ * The thank-you page uses it while it waits for a payment to show up.
  */
-export async function fetchAccount(deps: AccountDeps): Promise<AccountView | null> {
+export async function fetchAccount(deps: AccountDeps, { fresh = false }: { fresh?: boolean } = {}): Promise<AccountView | null> {
   let response: Response
   try {
-    response = await deps.fetchImpl('/api/pro/me', { cache: 'no-store' })
+    response = await deps.fetchImpl(fresh ? '/api/pro/me?fresh=1' : '/api/pro/me', { cache: 'no-store' })
   } catch {
     return null
   }
@@ -168,8 +170,8 @@ function getSnapshot(): AccountView {
 }
 
 /** Asks the server again and updates every component that shows the account. */
-export async function refreshAccount(): Promise<void> {
-  const next = await fetchAccount(browserDeps())
+export async function refreshAccount(options: { fresh?: boolean } = {}): Promise<void> {
+  const next = await fetchAccount(browserDeps(), options)
   setView(next ?? { ...view, loaded: true })
 }
 
